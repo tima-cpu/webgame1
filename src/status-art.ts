@@ -62,6 +62,7 @@ export function makeStatusTextures(scene: Phaser.Scene) {
       if (pixel !== '.') graphics.fillStyle(palette[pixel], 1).fillRect(x * 2, y * 2, 2, 2);
     }));
     graphics.generateTexture('status-' + status, 24, 24);
+    scene.textures.get('status-' + status).setFilter(Phaser.Textures.FilterMode.NEAREST);
     graphics.clear();
   }
   graphics.destroy();

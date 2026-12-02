@@ -21,7 +21,7 @@ output { background: #151d42; border: 1px solid var(--line); padding: 5px 8px; f
 .game-shell { position:relative; border: 2px solid #6f82db; box-shadow: 0 6px 0 #07091c; }
 .office { position: relative; aspect-ratio: 1000 / 563; overflow: hidden; background: #121b48; }
 .canvas, .curtain { position: absolute; inset: 0; }
-.canvas canvas { display: block; image-rendering: pixelated; }
+.canvas canvas { display: block; }
 .curtain { display: grid; align-items: center; justify-items: center; padding: 12px; background: #080d29a8; }
 [hidden] { display: none !important; }
 .panel { width: min(100%, 560px); padding: clamp(12px, 3vw, 27px); border: 2px solid #aeb8ff; background: #101a42f5; box-shadow: 6px 6px 0 #070b25; }

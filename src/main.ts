@@ -458,7 +458,8 @@ new Phaser.Game({
   parent: 'canvas',
   width, height,
   scene: Office,
-  pixelArt: true,
+  antialias: true,
+  roundPixels: true,
   backgroundColor: '#101735',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
 });
