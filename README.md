@@ -1,19 +1,12 @@
 # Deadline Rush
 
-A 45-second Xmethod game slice. Run the office, hand folders to specialists, and deliver the release before closing.
+An endless Xmethod office challenge. The first three orders arrive one at a time. Every three deliveries unlock a harder level with shorter patience and more overlapping clients. The shift ends after three missed orders. Players can also finish early to see their stats.
 
-- **App Icon** goes from Design to the client.
-- **App Release** goes from Design to Development to QA, then to the client.
+Click or tap each client or station in the office. Every order goes to one desk and back to the same client. The card shows the current destination. Clients can leave while their order is in progress. Keyboard players can tab to the customer and station controls.
 
-Click or tap a station directly in the office. The manager runs there and interacts on arrival. Choose one of up to three clients at the counter, or click the counter to take the oldest waiting brief. Each client bubble shows the order number and first desk. Finished folders go back to that counter and are matched to the original client by number. Clients can leave even while their order is in progress. Keyboard players can tab to the customer and station controls.
+Handing off orders spends energy. Movement slows at two energy or less. Coffee restores all eight points while the queue clock runs. Development can doze off from level 2. Visit the desk to resume work, or bring a cup to shorten its remaining work time.
 
-The bubble above each desk shows an empty tray when available, an hourglass while working, and a checked folder when ready. The number in the bubble matches the client who ordered the work.
-
-Collecting, passing, and delivering folders each use one energy. At zero the manager slows down. Coffee takes about a second and a half and restores all ten points. Client patience keeps ticking while it brews.
-
-Development falls asleep during its first assignment. Visit the desk to resume work, or visit the coffee machine with empty hands to brew a cup for Development. A delivered cup wakes the developer and shortens the remaining work time.
-
-## Local development
+## Run locally
 
 Use Node.js 24.
 
@@ -22,15 +15,17 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints. To build for static hosting, run `npm run build`. Vite writes the build to `dist/`.
-
-## Browser checks
+Open the URL Vite prints. The leaderboard is shared by browsers using that server. Both dev and preview persist ranks in `.data/leaderboard.sqlite`. Set `LEADERBOARD_DB` to choose another path. Playwright uses a separate in-memory database.
 
 ```sh
+npm run build
+npm run preview
 npx playwright install chromium
 npm test
 ```
 
-The Chromium tests cover both delivery routes, rejection of a premature delivery, replay, and touch controls in a narrow viewport.
+## Publish to Cloudflare Pages
 
-The game rules live in `src/shift.ts`. The Phaser office and its interaction with the HTML interface live in `src/main.ts`.
+Use `npm run build` as the Pages build command and `dist` as the output directory. Set the build environment to Node.js 24. Create a D1 database, apply `migrations/0001_leaderboard.sql`, and bind it to the Pages project as `DB`. The repository’s `functions/api/leaderboard.ts` serves the API.
+
+The weekly board rolls over on Mondays at 00:00 UTC. It ranks by level, then score, delivered orders, misses and time. The server replays the shift to calculate the result. The public response exposes rankings, while optional contact email stays in the database. Configure access and your retention policy before using it as a lead campaign.

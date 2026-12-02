@@ -1,188 +1,130 @@
 import { test, expect, type Page } from '@playwright/test';
-import { Shift } from '../src/shift';
+import { Shift, energyMax, mistakeLimit, runVersion, stations } from '../src/shift';
+import { summarize } from '../src/results';
 
-function station(page: Page, name: string) {
-  return page.getByRole('button', { name, exact: true });
+const spots = { client:[67,398], design:[535,256], dev:[318,256], qa:[760,256], coffee:[835,425] } as const;
+
+async function scene(page:Page, station:keyof typeof spots, touch=false) {
+  const view=page.locator('canvas');
+  const box=(await view.boundingBox())!;
+  const [x,y]=spots[station];
+  const options={position:{x:box.width*x/1000,y:box.height*y/563}};
+  if (touch) await view.tap(options);
+  else await view.click(options);
 }
 
-const scenePoints: Record<string,[number,number]> = {
-  'Client Counter':[67,398], Design:[535,256], Development:[318,256], QA:[760,256], Coffee:[835,425],
-};
-
-async function clickScene(page: Page, x: number, y: number, touch=false) {
-  const scene = page.locator('canvas');
-  const bounds = (await scene.boundingBox())!;
-  const options = {position:{x:bounds.width*x/1000,y:bounds.height*y/563}};
-  if (touch) await scene.tap(options);
-  else await scene.click(options);
+function button(page:Page, station:keyof typeof stations) {
+  return page.getByRole('button',{name:stations[station].title, exact:true});
 }
 
-function clickStation(page:Page,name:string,touch=false) {
-  return clickScene(page,...scenePoints[name],touch);
-}
-
-async function clickClientOrder(page:Page,label:string) {
-  const clients = page.locator('#queue button');
-  await expect(clients.filter({hasText:label})).toHaveCount(1);
-  const index = (await clients.allTextContents()).findIndex(text=>text.includes(label));
-  await clickScene(page,131+index*106,457+index*11);
-}
-
-async function start(page: Page) {
+async function start(page:Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: /Start shift/ }).click();
+  await page.getByRole('button',{name:/Start shift/}).click();
 }
 
-async function runDesk(page: Page, name: string) {
-  await clickStation(page,name);
-  await expect(station(page,name)).toHaveText(/Ready · pick up|Asleep · wake up/);
-  if ((await station(page,name).textContent())?.includes('Asleep')) await clickStation(page,name);
-  await expect(station(page, name)).toContainText('Ready · pick up');
-  await clickStation(page,name);
+async function complete(page:Page,desk:'design'|'dev'|'qa',id:number) {
+  await expect(page.locator('#queue button')).toHaveCount(1);
+  await scene(page,'client');
+  await expect(page.locator('#folderRoute')).toHaveText('To: '+stations[desk].title);
+  await scene(page,desk);
+  await expect(button(page,desk)).toContainText('Ready · pick up');
+  if (id===1) await page.screenshot({path:'test-results/office-preview.png'});
+  await scene(page,desk);
+  await expect(page.locator('#folderRoute')).toHaveText('To: Client #'+id);
+  await scene(page,'client');
+  await expect(page.locator('#feedback')).toContainText('Client #'+id+' received');
 }
 
-test('mouse input and both order routes', async ({page}) => {
-  test.setTimeout(50000);
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+test('score is shared across browser contexts and validated by server replay',async ({page,request,browser})=>{
+  test.setTimeout(40000);
+  const errors:string[]=[];
+  page.on('pageerror',error=>errors.push(error.message));
   await start(page);
-  await expect(page.locator('#queue button')).toHaveCount(2);
-  const clickClient = () => clickStation(page,'Client Counter');
+  await expect(page.locator('#queue button')).toHaveCount(1);
   await expect(page.locator('#heldPanel')).toBeHidden();
-  await clickClient();
-  await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
-  await expect(page.locator('[aria-current=step]')).toHaveText('Next: Design');
-  await runDesk(page, 'Design');
-  await expect(page.locator('[aria-current=step]')).toHaveText('Next: Client');
-  await clickClient();
-  await expect(page.locator('#score')).toHaveText('€100');
-
-  await expect(page.locator('#energy')).toHaveText('6/10');
-  await clickStation(page,'Coffee');
-  await expect(station(page, 'Coffee')).toContainText('Brewing');
-  await expect(page.locator('#energy')).toHaveText('10/10');
-  await expect(page.locator('#queue')).not.toContainText('#1 App Icon');
-  await clickClient();
-  await expect(page.locator('#folderName')).toHaveText('#2 App Release');
-  await runDesk(page, 'Design');
-  await expect(page.locator('[aria-current=step]')).toHaveText('Next: Development');
-  await clickClient();
-  await expect(page.locator('#feedback')).toContainText('still has work left');
-  await expect(page.locator('#score')).toHaveText('€100');
-  await runDesk(page, 'Development');
-  await expect(page.locator('[aria-current=step]')).toHaveText('Next: QA');
-  await runDesk(page, 'QA');
-  await expect(page.locator('[aria-current=step]')).toHaveText('Next: Client');
-  await clickClient();
-  await expect(page.locator('#score')).toHaveText('€420');
-  await clickStation(page,'Coffee');
-  await expect(page.locator('#energy')).toHaveText('10/10');
-  await clickClientOrder(page,'#3 Login Fix');
-  await expect(page.locator('#folderName')).toHaveText('#3 Login Fix');
-  await runDesk(page, 'Development');
-  await clickClient();
-  await expect(page.locator('#score')).toHaveText('€540');
-  await clickClientOrder(page,'#4 Checkout Test');
-  await expect(page.locator('#folderName')).toHaveText('#4 Checkout Test');
-  await runDesk(page, 'QA');
-  await clickClient();
-  await expect(page.getByRole('heading', { name: 'Release delivered.' })).toBeVisible();
-  await expect(page.locator('#score')).toHaveText('€660');
-  await page.screenshot({path: 'test-results/results-preview.png'});
-  await page.getByRole('button', { name: /Play again/ }).click();
-  await expect(page.locator('#score')).toHaveText('€0');
+  await complete(page,'design',1);
+  await complete(page,'dev',2);
+  await expect(page.locator('#energy')).toHaveText('0/8');
+  await scene(page,'coffee');
+  await expect(button(page,'coffee')).toContainText('Brewing');
+  await expect(page.locator('#energy')).toHaveText('8/8');
+  await complete(page,'qa',3);
+  await expect(page.locator('#time')).toHaveText('LV 2');
+  await page.getByRole('button',{name:'End shift'}).click();
+  await expect(page.getByRole('heading',{name:'Deadline Guardian'})).toBeVisible();
+  await expect(page.locator('#metrics')).toContainText('100%');
+  await page.getByLabel('Nickname').fill('Browser Test');
+  await page.getByLabel('Email',{exact:false}).first().fill('example@example.com');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button',{name:'Post score'}).click();
+  await expect(page.locator('#boardStatus')).toContainText('Your place this week');
+  await expect(page.locator('#leaderboard')).toContainText('Browser Test');
+  await expect(page.getByRole('button',{name:'Share result'})).toBeVisible();
+  await page.screenshot({path:'test-results/results-preview.png'});
+  const another=await browser.newContext();
+  try {
+    const publicResponse=await another.request.get(page.url()+'api/leaderboard');
+    expect(await publicResponse.text()).toContain('Browser Test');
+    expect(await publicResponse.text()).not.toContain('example@example.com');
+  } finally { await another.close(); }
+  const rejected=await request.post('/api/leaderboard',{data:{
+    version:runVersion,id:'abac1234-0000-0000-0000-000000000001',alias:'Fake',score:9000,finish:0,moves:[],
+  }});
+  expect(rejected.status()).toBe(400);
+  await page.getByRole('button',{name:/Play again/}).click();
+  await expect(page.locator('#time')).toHaveText('LV 1');
   expect(errors).toEqual([]);
 });
 
-test('touch on a narrow phone', async ({browser}) => {
-  const context = await browser.newContext({ viewport: { width: 375, height: 730 }, hasTouch: true, isMobile: true });
-  const page = await context.newPage();
+test('touch shows only the current destination at 375px',async({browser})=>{
+  const context=await browser.newContext({viewport:{width:375,height:730},hasTouch:true,isMobile:true});
   try {
+    const page=await context.newPage();
     await page.goto('/');
-    await page.getByRole('button', { name: /Start shift/ }).tap();
-    await clickStation(page,'Client Counter',true);
-    await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
-    await clickStation(page,'Design',true);
-    await expect(station(page, 'Design')).toContainText('Ready · pick up');
-    await clickStation(page,'Design',true);
-    await expect(page.locator('[aria-current=step]')).toHaveText('Next: Client');
+    await page.getByRole('button',{name:/Start shift/}).tap();
+    await scene(page,'client',true);
+    await expect(page.locator('#folderRoute')).toHaveText('To: Design');
     await expect(page.locator('#controls')).toHaveCSS('clip-path','inset(50%)');
-    await expect(page.locator('#heldPanel')).toBeVisible();
-    await page.screenshot({path: 'test-results/mobile-preview.png'});
-    expect(await page.locator('body').evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(375);
-  } finally {
-    await context.close();
-  }
+    expect(await page.locator('body').evaluate(body=>body.scrollWidth)).toBeLessThanOrEqual(375);
+    await page.screenshot({path:'test-results/mobile-preview.png'});
+  } finally { await context.close(); }
 });
 
-test('keyboard controls can be revealed without keeping a duplicate toolbar on screen', async ({page}) => {
-  await start(page);
-  await expect(page.locator('#queue')).toHaveCSS('clip-path','inset(50%)');
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#queue button').first()).toBeFocused();
-  await expect(page.locator('#queue')).toHaveCSS('clip-path','none');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#heldPanel')).toBeVisible();
-  await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
-});
-
-test('patience and ownership persist while an order is being processed', () => {
-  const shift = new Shift();
+test('progression starts one at a time and the third missed customer ends the shift',()=>{
+  const shift=new Shift();
   shift.start();
-  shift.update(4);
-  expect(shift.clients.map(client => client.id)).toEqual([1, 2, 3]);
-  expect(shift.interact('client', 3)).toBe('receive');
-  expect(shift.held?.client.id).toBe(3);
-  expect(shift.interact('dev')).toBe('give');
-  expect(shift.interact('client', 1)).toBe('receive');
-  expect(shift.interact('design')).toBe('give');
-  shift.update(18.5);
-  expect(shift.interact('coffee')).toBe('coffee');
-  shift.update(.6);
-  expect(shift.jobs.design).toBeUndefined();
+  expect(shift.clients.map(client=>client.id)).toEqual([1]);
+  shift.advanceTo(15_000);
+  expect(shift.clients.map(client=>client.id)).toEqual([1]);
+  shift.advanceTo(28_000);
   expect(shift.departures).toEqual([1]);
-  expect(shift.missed).toBe(1);
-  expect(shift.brewing).toBe(true);
-  shift.update(1);
-  expect(shift.hasCoffee).toBe(true);
-  const progress = shift.progress('dev');
-  shift.update(.5);
-  expect(shift.progress('dev')).toBe(progress);
-  expect(shift.interact('dev')).toBe('wake');
-  expect(shift.hasCoffee).toBe(false);
-  shift.update(.4);
-  expect(shift.ready('dev')).toBe(true);
-  expect(shift.interact('dev')).toBe('receive');
-  expect(shift.interact('client', 2)).toBe('deliver');
-  expect(shift.clients.map(client => client.id)).toEqual([2, 4]);
-  expect(shift.score).toBe(120);
+  expect(shift.phase).toBe('playing');
+  shift.advanceTo(200_000);
+  expect(shift.phase).toBe('finished');
+  expect(shift.missed).toBe(mistakeLimit);
+  expect(shift.clock).toBeGreaterThan(45_000);
 });
 
-test('customers have visible idle animation and a clickable queue', async ({page}) => {
-  await start(page);
-  const scene = page.locator('canvas');
-  await expect(page.locator('#queue button')).toHaveCount(3);
-  const bounds = (await scene.boundingBox())!;
-  const clip = {
-    x: bounds.x + bounds.width * .106, y: bounds.y + bounds.height * .735,
-    width: bounds.width * .047, height: bounds.height * .135,
-  };
-  const firstFrame = await page.screenshot({clip});
-  await expect.poll(async () => (await page.screenshot({clip})).equals(firstFrame)).toBe(false);
-  await page.screenshot({path:'test-results/entrance-preview.png'});
-  await clickClientOrder(page,'#3 Login Fix');
-  await expect(page.locator('#folderName')).toHaveText('#3 Login Fix');
-  await page.screenshot({path:'test-results/carry-overhead.png'});
-  await clickStation(page,'Development');
-  await expect(station(page,'Development')).toContainText('Working');
-  await page.screenshot({path:'test-results/status-working.png'});
-  await expect(station(page,'Development')).toContainText('Asleep');
-  await page.screenshot({path:'test-results/developer-sleep.png'});
-  await clickStation(page,'Coffee');
-  await expect(page.locator('#folderName')).toHaveText('Coffee for Development');
-  await clickStation(page,'Development');
-  await expect(station(page,'Development')).toContainText('Ready · pick up');
-  await expect(page.locator('#feedback')).toContainText('Order #3 is ready at Development');
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  await page.screenshot({path:'test-results/status-ready.png'});
+test('coffee resumes a later sleeping desk and refills the manager',()=>{
+  const shift=new Shift();
+  shift.start();
+  shift.delivered=3;
+  shift.energy=2;
+  shift.advanceTo(10_000);
+  expect(shift.clients).toHaveLength(2);
+  expect(shift.interact('client',2)).toBe('receive');
+  expect(shift.interact('dev')).toBe('give');
+  shift.advanceTo(11_100);
+  expect(shift.developerAsleep).toBe(true);
+  const progress=shift.progress('dev');
+  shift.advanceTo(12_000);
+  expect(shift.progress('dev')).toBe(progress);
+  expect(shift.interact('coffee')).toBe('coffee');
+  shift.advanceTo(13_200);
+  expect(shift.energy).toBe(energyMax);
+  expect(shift.hasCoffee).toBe(true);
+  expect(shift.interact('dev')).toBe('wake');
+  shift.advanceTo(13_600);
+  expect(shift.ready('dev')).toBe(true);
+  expect(summarize(shift).coffee).toBe(1);
 });

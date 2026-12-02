@@ -9,28 +9,35 @@ export const stations = {
 export type Station = keyof typeof stations;
 export type Desk = 'design' | 'dev' | 'qa';
 export const desks = ['design', 'dev', 'qa'] as const;
+
+export const energyMax = 8;
+export const mistakeLimit = 3;
+export const tickMs = 50;
+export const runVersion = 2;
+export const homePosition = { x: 490, y: 487 };
+export const aisleY = 380;
+
 type Destination = Desk | 'client';
-
-type Brief = { title: string; route: readonly Destination[]; value: number; arrival: number; patience: number };
+type Brief = { title: string; desk: Desk; value: number };
 const briefs: readonly Brief[] = [
-  { title: 'App Icon', route: ['design', 'client'], value: 100, arrival: 0, patience: 23 },
-  { title: 'App Release', route: ['design', 'dev', 'qa', 'client'], value: 320, arrival: 0, patience: 37 },
-  { title: 'Login Fix', route: ['dev', 'client'], value: 120, arrival: 3.5, patience: 25 },
-  { title: 'Checkout Test', route: ['qa', 'client'], value: 120, arrival: 16, patience: 23 },
+  { title: 'App Icon', desk: 'design', value: 100 },
+  { title: 'Login Fix', desk: 'dev', value: 120 },
+  { title: 'Checkout Test', desk: 'qa', value: 120 },
+  { title: 'Landing Screen', desk: 'design', value: 130 },
+  { title: 'API Fix', desk: 'dev', value: 140 },
+  { title: 'Release Test', desk: 'qa', value: 150 },
 ];
-const workTime: Record<Desk, number> = { design: 1.6, dev: 2, qa: 1.5 };
-export const orderCount = briefs.length;
-export const energyMax = 10;
-const queueMax = 3;
+const workTime: Record<Desk, number> = { design: 1.65, dev: 2, qa: 1.5 };
 
-export type Client = { id: number; brief: Brief; deadline: number; accepted: boolean };
-export type Folder = { client: Client; step: number };
+export type Client = { id: number; variant: number; brief: Brief; deadline: number; patience: number; accepted: boolean };
+export type Folder = { client: Client; ready: boolean };
 type Job = { folder: Folder; readyAt: number; duration: number };
 export type Interaction = 'receive' | 'give' | 'deliver' | 'coffee' | 'wake' | 'none';
+export type MoveRecord = { at: number; station: Station; client?: number };
 
 export class Shift {
-  elapsed = 0;
-  phase: 'intro' | 'playing' | 'won' | 'timeout' = 'intro';
+  phase: 'intro' | 'playing' | 'finished' = 'intro';
+  clock = 0;
   jobs: Partial<Record<Desk, Job>> = {};
   held: Folder | null = null;
   clients: Client[] = [];
@@ -38,82 +45,79 @@ export class Shift {
   missed = 0;
   departures: number[] = [];
   score = 0;
-  releaseDelivered = false;
   energy = energyMax;
   coffeeUntil = 0;
   hasCoffee = false;
+  coffeeCount = 0;
+  pickupSeconds = 0;
+  pickupCount = 0;
+  parallelSeconds = 0;
+  private lastNapDelivery = -3;
   private takeaway = false;
-  private dozed = false;
   private sleepSince: number | null = null;
+  private orderSeq = 0;
   private nextArrival = 0;
-  message = 'Pick a client at the counter to take their brief.';
+  message = 'Pick up the first brief at Reception.';
 
-  get remaining() { return Math.max(0, 45 - this.elapsed); }
+  get elapsed() { return this.clock / 1000; }
+  get level() { return 1 + Math.floor(this.delivered / 3); }
   get waitingCount() { return this.clients.filter(client => !client.accepted).length; }
   get brewing() { return this.coffeeUntil > this.elapsed; }
   get developerAsleep() { return this.sleepSince !== null; }
+  get speed() { return this.energy === 0 ? 315 : this.energy <= 2 ? 470 : 630; }
 
   start() {
-    this.elapsed = 0;
+    Object.assign(this, new Shift());
     this.phase = 'playing';
-    this.jobs = {};
-    this.held = null;
-    this.clients = [];
-    this.departures = [];
-    this.delivered = this.missed = this.score = this.nextArrival = this.coffeeUntil = 0;
-    this.releaseDelivered = false;
-    this.energy = energyMax;
-    this.hasCoffee = this.takeaway = this.dozed = false;
-    this.sleepSince = null;
-    this.message = 'Pick a client at the counter to take their brief.';
     this.admit();
   }
 
-  update(seconds: number) {
+  advanceTo(clock: number) {
     this.departures = [];
-    if (this.phase !== 'playing') return;
-    const previousElapsed = this.elapsed;
-    this.elapsed = Math.min(45, this.elapsed + seconds);
+    while (this.phase === 'playing' && this.clock + tickMs <= clock) {
+      this.clock += tickMs;
+      this.advance();
+    }
+  }
+
+  finish() {
+    this.phase = 'finished';
+  }
+
+  private advance() {
+    const now = this.elapsed;
     this.expire();
-    if (!this.remaining) {
-      this.missed += this.clients.length;
-      this.clients = [];
-      this.jobs = {};
-      this.held = null;
-      this.sleepSince = null;
-      this.coffeeUntil = 0;
-      this.hasCoffee = false;
-      this.phase = this.releaseDelivered ? 'won' : 'timeout';
+    if (this.missed >= mistakeLimit) {
+      this.finish();
       return;
     }
     const development = this.jobs.dev;
-    if (!this.dozed && development && this.elapsed >= development.readyAt - development.duration * .55) {
-      this.dozed = true;
-      this.sleepSince = development.readyAt - development.duration * .55;
-      this.message = 'Development fell asleep. Visit the desk to wake them, or bring coffee.';
+    if (this.level >= 2 && this.delivered >= this.lastNapDelivery + 3 && development && !this.developerAsleep &&
+      now >= development.readyAt - development.duration * .55 && now < development.readyAt) {
+      this.lastNapDelivery = this.delivered;
+      this.sleepSince = now;
+      this.message = 'Development fell asleep. Visit the desk or bring coffee.';
     }
-    const finished = desks.find(desk => {
+    if (desks.filter(desk => this.jobs[desk] && !this.ready(desk)).length >= 2) this.parallelSeconds += tickMs / 1000;
+    for (const desk of desks) {
       const job = this.jobs[desk];
-      return this.ready(desk) && job && job.readyAt > previousElapsed;
-    });
-    if (finished) this.message = 'Order #' + this.jobs[finished]!.folder.client.id + ' is ready at ' + stations[finished].title + '.';
-    if (this.coffeeUntil && this.elapsed >= this.coffeeUntil) {
-      this.coffeeUntil = 0;
-      if (this.takeaway && this.developerAsleep) {
-        this.hasCoffee = true;
-        this.message = 'Coffee is ready to carry. Deliver it to Development.';
-      } else {
-        this.energy = energyMax;
-        this.message = 'Coffee ready. Energy restored.';
+      if (job && this.ready(desk) && job.readyAt > now - tickMs / 1000) {
+        this.message = 'Order #' + job.folder.client.id + ' is ready at ' + stations[desk].title + '.';
       }
+    }
+    if (this.coffeeUntil && now >= this.coffeeUntil) {
+      this.coffeeUntil = 0;
+      this.coffeeCount++;
+      this.energy = energyMax;
+      this.hasCoffee = this.takeaway && this.developerAsleep;
       this.takeaway = false;
+      this.message = this.hasCoffee ? 'Energy restored. Take the cup to Development.' : 'Coffee ready. Energy restored.';
     }
     this.admit();
-    this.finishWhenServed();
   }
 
   static destination(folder: Folder): Destination {
-    return folder.client.brief.route[folder.step];
+    return folder.ready ? 'client' : folder.client.brief.desk;
   }
 
   ready(desk: Desk) {
@@ -130,83 +134,80 @@ export class Shift {
 
   interact(station: Station, clientId?: number): Interaction {
     if (this.phase !== 'playing' || this.brewing) return 'none';
-    if (station === 'coffee') {
-      if (this.hasCoffee) {
-        this.hasCoffee = false;
-        this.energy = energyMax;
-        this.message = 'Drank the coffee. Energy restored.';
-        return 'coffee';
-      }
-      this.takeaway = this.developerAsleep && !this.held;
-      if (this.energy === energyMax && !this.takeaway) {
-        this.message = 'Your energy is already full.';
-        return 'none';
-      }
-      this.coffeeUntil = this.elapsed + 1.45;
-      this.message = this.takeaway ? 'Brewing coffee for Development.' : 'Brewing coffee. Clients are still waiting.';
-      return 'coffee';
-    }
-    if (station === 'dev' && this.developerAsleep) {
-      const job = this.jobs.dev!;
-      const boosted = this.hasCoffee;
-      const frozenAt = this.sleepSince!;
-      const remaining = Math.max(.18, job.readyAt - frozenAt);
-      job.readyAt = this.elapsed + (boosted ? remaining * .25 : remaining);
-      this.sleepSince = null;
-      this.hasCoffee = false;
-      this.message = boosted ? 'Coffee delivered. Development is working faster.' : 'Development woke up and got back to work.';
-      return 'wake';
-    }
+    if (station === 'coffee') return this.drink();
+    if (station === 'dev' && this.developerAsleep) return this.wake();
     if (this.hasCoffee) {
-      this.message = 'You are carrying coffee. Take it to Development or drink it at the coffee machine.';
+      this.message = 'Coffee goes to Development. Return to the machine to drink it instead.';
       return 'none';
     }
-    if (station === 'client') {
-      if (this.held) return this.deliver();
-      const client = clientId === undefined
-        ? this.clients.find(entry => !entry.accepted)
-        : this.clients.find(entry => entry.id === clientId && !entry.accepted);
-      if (!client) {
-        this.message = clientId ? 'That client is no longer waiting for a pickup.' : 'No new briefs. Return a finished folder here.';
-        return 'none';
-      }
-      client.accepted = true;
-      this.held = { client, step: 0 };
-      this.spend(1);
-      this.message = 'Picked up #' + client.id + ' ' + client.brief.title + '. The folder shows its next step.';
-      return 'receive';
-    }
+    if (station === 'client') return this.held ? this.deliver() : this.collectBrief(clientId);
 
     const job = this.jobs[station];
     if (this.held) {
-      if (Shift.destination(this.held) !== station) {
-        this.message = 'Wrong desk. Check the next step on the folder.';
-        return 'none';
-      }
-      if (job && !this.ready(station)) {
-        this.message = stations[station].title + ' is still working. Come back when the folder is ready.';
+      if (Shift.destination(this.held) !== station || (job && !this.ready(station))) {
+        this.message = Shift.destination(this.held) !== station ? 'Check the destination on the folder.' : 'This desk is still working.';
         return 'none';
       }
       const duration = workTime[station];
       this.jobs[station] = { folder: this.held, readyAt: this.elapsed + duration, duration };
-      this.held = job ? { ...job.folder, step: job.folder.step + 1 } : null;
-      this.spend(job ? 2 : 1);
-      this.message = this.held
-        ? 'Swapped folders. Now carrying #' + this.held.client.id + '.'
-        : stations[station].title + ' is working. Return when the folder is ready.';
+      this.held = job ? this.pickup(job) : null;
+      this.spend(1);
+      this.message = this.held ? 'Swapped folders. Return #' + this.held.client.id + ' to the client.' : stations[station].title + ' is working.';
       return 'give';
     }
     if (!job || !this.ready(station)) {
-      this.message = job ? 'Still working. Pick up the folder when it says Ready.' : 'This desk is free.';
+      this.message = job ? 'Still working.' : 'This desk is free.';
       return 'none';
     }
-    this.held = { ...job.folder, step: job.folder.step + 1 };
+    this.held = this.pickup(job);
     delete this.jobs[station];
+    this.message = 'Return the finished folder to client #' + this.held.client.id + '.';
+    return 'receive';
+  }
+
+  private drink(): Interaction {
+    if (this.hasCoffee) {
+      this.hasCoffee = false;
+      this.message = 'Drank the cup.';
+      return 'coffee';
+    }
+    this.takeaway = this.developerAsleep && !this.held;
+    if (this.energy === energyMax && !this.takeaway) {
+      this.message = 'Energy is already full.';
+      return 'none';
+    }
+    this.coffeeUntil = this.elapsed + 1.1;
+    this.message = this.takeaway ? 'Brewing a cup for Development.' : 'Brewing coffee.';
+    return 'coffee';
+  }
+
+  private wake(): Interaction {
+    const job = this.jobs.dev!;
+    const remaining = Math.max(.18, job.readyAt - this.sleepSince!);
+    job.readyAt = this.elapsed + (this.hasCoffee ? remaining * .25 : remaining);
+    this.message = this.hasCoffee ? 'Coffee delivered. Development is working faster.' : 'Development woke up.';
+    this.sleepSince = null;
+    this.hasCoffee = false;
+    return 'wake';
+  }
+
+  private pickup(job: Job): Folder {
+    this.pickupSeconds += this.elapsed - job.readyAt;
+    this.pickupCount++;
     this.spend(1);
-    const destination = Shift.destination(this.held);
-    this.message = destination === 'client'
-      ? 'Return the finished folder to client #' + this.held.client.id + '.'
-      : 'This stage is complete. Next: ' + stations[destination].title + '.';
+    return { client: job.folder.client, ready: true };
+  }
+
+  private collectBrief(clientId?: number): Interaction {
+    const client = this.clients.find(entry => !entry.accepted && (clientId === undefined || entry.id === clientId));
+    if (!client) {
+      this.message = 'No new brief from that client.';
+      return 'none';
+    }
+    client.accepted = true;
+    this.held = { client, ready: false };
+    this.spend(1);
+    this.message = 'Order #' + client.id + ' goes to ' + stations[client.brief.desk].title + '.';
     return 'receive';
   }
 
@@ -215,17 +216,21 @@ export class Shift {
   }
 
   private admit() {
-    while (this.clients.length < queueMax && briefs[this.nextArrival]?.arrival <= this.elapsed) {
-      const brief = briefs[this.nextArrival++];
-      this.clients.push({ id: this.nextArrival, brief, deadline: this.elapsed + brief.patience, accepted: false });
-    }
+    const slots = Math.min(3,this.level);
+    if (this.clients.length >= slots || this.elapsed < this.nextArrival) return;
+    const brief = briefs[this.orderSeq % briefs.length];
+    const patience = Math.max(11,28 - (this.level-1)*2.1);
+    const variant = [0,1,2,3].map(offset=>(this.orderSeq+offset)%4)
+      .find(index=> !this.clients.some(client=>client.variant===index))!;
+    this.clients.push({ id: ++this.orderSeq, variant, brief, deadline: this.elapsed+patience, patience, accepted: false });
+    this.nextArrival = this.elapsed + Math.max(3,10 - (this.level-1)*1.1);
   }
 
   private expire() {
     const expired = this.clients.filter(client => client.deadline <= this.elapsed);
     if (!expired.length) return;
     const ids = new Set(expired.map(client => client.id));
-    this.departures = expired.map(client => client.id);
+    this.departures.push(...ids);
     this.clients = this.clients.filter(client => !ids.has(client.id));
     if (this.held && ids.has(this.held.client.id)) this.held = null;
     for (const desk of desks) {
@@ -236,27 +241,23 @@ export class Shift {
       }
     }
     this.missed += expired.length;
-    this.message = expired.length === 1 ? 'Client #' + expired[0].id + ' left. Their brief expired.' : expired.length + ' clients left.';
-  }
-
-  private finishWhenServed() {
-    if (!this.clients.length && this.nextArrival === orderCount) this.phase = this.releaseDelivered ? 'won' : 'timeout';
+    this.message = expired.length === 1 ? 'Client #' + expired[0].id + ' left.' : expired.length + ' clients left.';
   }
 
   private deliver(): Interaction {
-    if (!this.held || Shift.destination(this.held) !== 'client') {
-      this.message = 'This folder still has work left. Check the next step before returning to the client.';
+    if (!this.held?.ready) {
+      this.message = 'This order still needs ' + stations[this.held!.client.brief.desk].title + '.';
       return 'none';
     }
     const { client } = this.held;
+    const previousLevel = this.level;
     this.held = null;
     this.clients = this.clients.filter(other => other.id !== client.id);
     this.delivered++;
-    this.score += client.brief.value;
-    this.releaseDelivered ||= client.brief.title === 'App Release';
+    this.score += client.brief.value + Math.round(40 * Math.max(0,client.deadline-this.elapsed)/client.patience);
+    if (previousLevel === 1) this.nextArrival = Math.min(this.nextArrival,this.elapsed+1);
     this.spend(1);
     this.message = 'Client #' + client.id + ' received ' + client.brief.title + '.';
-    this.finishWhenServed();
     return 'deliver';
   }
 }

@@ -11,21 +11,42 @@
     <header class="masthead">
       <div class="brand"><b aria-hidden="true">×</b> XMETHOD</div>
       <h1>Deadline Rush</h1>
-      <div class="scoreboard"><output id="energy" aria-label="Energy">10/10</output><output id="time" aria-label="Time remaining">00:45</output><output id="score" aria-label="Cash">€0</output></div>
+      <div class="scoreboard"><output id="energy" aria-label="Energy">8/8</output><output id="time" aria-label="Difficulty level">LV 1</output><output id="misses" aria-label="Missed orders">0/3 missed</output><output id="score" aria-label="Cash">€0</output></div>
     </header>
     <section class="game-shell" aria-label="Game">
       <div id="office" class="office">
         <div id="canvas" class="canvas" tabindex="-1" aria-label="Interactive office"></div>
         <div id="curtain" class="curtain">
           <div class="panel" role="dialog" aria-modal="true" aria-labelledby="headline">
-            <p class="eyebrow" id="eyebrow">45-SECOND SHIFT</p>
-            <h2 id="headline">Save the release.</h2>
-            <p id="description">Pick a client and follow the folder’s route. If Development falls asleep, visit the desk to wake them or bring coffee from the right counter.</p>
+            <p class="eyebrow" id="eyebrow">WEEKLY OFFICE CHALLENGE</p>
+            <h2 id="headline">Run the office.</h2>
+            <p id="description">Take a brief, bring it to the desk on its label, then return it to the client. The shift ends after three missed orders.</p>
             <div class="examples" id="examples">
-              <p><strong>App Icon</strong><span>Design → Client</span></p>
-              <p><strong>App Release</strong><span>Design → Development → QA → Client</span></p>
+              <p><strong>One brief at a time</strong><span>Follow the To label on each folder.</span></p>
+              <p><strong>Keep your energy up</strong><span>Refill at the coffee machine on the right.</span></p>
             </div>
-            <button type="button" class="primary" id="start" autofocus>Start shift <span aria-hidden="true">→</span></button>
+            <div id="results" class="results" hidden>
+              <p id="profileReason"></p>
+              <div id="metrics" class="metrics"></div>
+              <p id="resultTip"></p>
+              <div class="leaderboard">
+                <h3>Weekly leaderboard</h3>
+                <p id="boardStatus" aria-live="polite"></p>
+                <ol id="leaderboard"></ol>
+                <form id="rankForm">
+                  <label>Nickname<input name="alias" maxlength="24" required autocomplete="nickname"></label>
+                  <label>Email <small>(optional)</small><input type="email" name="email" maxlength="254" autocomplete="email"></label>
+                  <label class="consent" id="consentLabel" hidden><input type="checkbox" name="consent">Xmethod can email me about this weekly challenge.</label>
+                  <button type="submit" class="secondary">Post score</button>
+                </form>
+              </div>
+              <p id="shareStatus" role="status" hidden></p>
+              <textarea aria-label="Result to copy" id="shareText" readonly hidden></textarea>
+            </div>
+            <div class="actions">
+              <button type="button" class="primary" id="start" autofocus>Start shift <span aria-hidden="true">→</span></button>
+              <button type="button" class="secondary" id="share" hidden>Share result</button>
+            </div>
           </div>
         </div>
       </div>
@@ -34,8 +55,9 @@
         <nav class="assistive-controls" id="controls" aria-label="Office stations"></nav>
         <section class="folder" id="heldPanel" aria-label="Carried folder" hidden>
           <div class="folder-title"><span class="folder-icon" id="folderIcon" aria-hidden="true">▤</span><div><span class="eyebrow">IN HAND</span><strong id="folderName">No folder</strong></div></div>
-          <ol id="folderRoute" aria-label="Order route"></ol>
+          <strong id="folderRoute" class="destination" aria-label="Destination"></strong>
         </section>
+        <button type="button" class="end-shift" id="finish" hidden>End shift</button>
         <p id="feedback" class="sr-only" aria-live="polite">Start at the Client Counter.</p>
       </div>
     </section>
