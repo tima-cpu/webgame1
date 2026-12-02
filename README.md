@@ -7,6 +7,8 @@ A 45-second Xmethod game slice. Run the office, hand folders to specialists, and
 
 Click or tap a station. The manager runs there and interacts on arrival. Choose one of up to three clients at the counter, or click the counter to take the oldest waiting brief. Finished folders go back to that counter and are matched to the original client by number. Clients can leave even while their order is in progress.
 
+The bubble above each desk shows an empty tray when available, an hourglass while working, and a checked folder when ready. The number in the bubble matches the client who ordered the work.
+
 Collecting, passing, and delivering folders each use one energy. At zero the manager slows down. Coffee takes about a second and a half and restores all ten points. Client patience keeps ticking while it brews.
 
 ## Local development

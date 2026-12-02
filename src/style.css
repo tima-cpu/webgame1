@@ -77,3 +77,6 @@ ol li[data-status=done] { color: #ffe0a2; }
   .folder { grid-template-columns: 1fr; gap: 4px; }
   .folder, .command { padding: 5px; }
 }
+@media (min-width: 621px) {
+  main { width: min(1120px, 100%, max(621px, calc((100svh - 238px) * 1.776))); }
+}

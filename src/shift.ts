@@ -62,6 +62,7 @@ export class Shift {
 
   update(seconds: number) {
     if (this.phase !== 'playing') return;
+    const previousElapsed = this.elapsed;
     this.elapsed = Math.min(45, this.elapsed + seconds);
     this.expire();
     if (!this.remaining) {
@@ -72,6 +73,11 @@ export class Shift {
       this.phase = this.releaseDelivered ? 'won' : 'timeout';
       return;
     }
+    const finished = desks.find(desk => {
+      const job = this.jobs[desk];
+      return job && job.readyAt > previousElapsed && job.readyAt <= this.elapsed;
+    });
+    if (finished) this.message = 'Order #' + this.jobs[finished]!.folder.client.id + ' is ready at ' + stations[finished].title + '.';
     if (this.coffeeUntil && this.elapsed >= this.coffeeUntil) {
       this.coffeeUntil = 0;
       this.energy = energyMax;

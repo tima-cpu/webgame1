@@ -25,7 +25,7 @@ test('mouse input and both order routes', async ({page}) => {
   const scene = page.locator('canvas');
   const bounds = await scene.boundingBox();
   expect(bounds).not.toBeNull();
-  const clickClient = () => scene.click({position: {x: bounds!.width * .17, y: bounds!.height * .74}});
+  const clickClient = () => scene.click({position: {x: bounds!.width * .09, y: bounds!.height * .71}});
   await clickClient();
   await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Design');
@@ -113,4 +113,28 @@ test('patience and ownership persist while an order is being processed', () => {
   expect(shift.interact('client', 2)).toBe('deliver');
   expect(shift.clients.map(client => client.id)).toEqual([2, 4]);
   expect(shift.score).toBe(120);
+});
+
+test('customers have visible idle animation and a clickable queue', async ({page}) => {
+  await start(page);
+  const scene = page.locator('canvas');
+  await expect(page.locator('#queue button')).toHaveCount(3);
+  const bounds = (await scene.boundingBox())!;
+  const clip = {
+    x: bounds.x + bounds.width * .106, y: bounds.y + bounds.height * .735,
+    width: bounds.width * .047, height: bounds.height * .135,
+  };
+  const firstFrame = await page.screenshot({clip});
+  await expect.poll(async () => (await page.screenshot({clip})).equals(firstFrame)).toBe(false);
+  await page.screenshot({path:'test-results/entrance-preview.png'});
+  const clientThree = {x:bounds.width * .255,y:bounds.height * .86};
+  await scene.click({position:clientThree});
+  await expect(page.locator('#folderName')).toHaveText('#3 Login Fix');
+  await station(page,'Development').click();
+  await expect(station(page,'Development')).toContainText('Working');
+  await page.screenshot({path:'test-results/status-working.png'});
+  await expect(station(page,'Development')).toContainText('Ready · pick up');
+  await expect(page.locator('#feedback')).toContainText('Order #3 is ready at Development');
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.screenshot({path:'test-results/status-ready.png'});
 });
