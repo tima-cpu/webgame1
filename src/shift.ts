@@ -1,5 +1,5 @@
 export const stations = {
-  client: { title: 'Client Counter', icon: '✉', x: 340, y: 458, left: 56, top: 320, width: 246, height: 190 },
+  client: { title: 'Client Counter', icon: '✉', x: 410, y: 465, left: 40, top: 320, width: 261, height: 200 },
   design: { title: 'Design', icon: '◇', x: 536, y: 330, left: 453, top: 123, width: 187, height: 170 },
   dev: { title: 'Development', icon: '</>', x: 322, y: 330, left: 232, top: 123, width: 189, height: 170 },
   qa: { title: 'QA', icon: '✓', x: 756, y: 330, left: 676, top: 123, width: 181, height: 170 },
@@ -36,6 +36,7 @@ export class Shift {
   clients: Client[] = [];
   delivered = 0;
   missed = 0;
+  departures: number[] = [];
   score = 0;
   releaseDelivered = false;
   energy = energyMax;
@@ -58,6 +59,7 @@ export class Shift {
     this.jobs = {};
     this.held = null;
     this.clients = [];
+    this.departures = [];
     this.delivered = this.missed = this.score = this.nextArrival = this.coffeeUntil = 0;
     this.releaseDelivered = false;
     this.energy = energyMax;
@@ -68,6 +70,7 @@ export class Shift {
   }
 
   update(seconds: number) {
+    this.departures = [];
     if (this.phase !== 'playing') return;
     const previousElapsed = this.elapsed;
     this.elapsed = Math.min(45, this.elapsed + seconds);
@@ -222,6 +225,7 @@ export class Shift {
     const expired = this.clients.filter(client => client.deadline <= this.elapsed);
     if (!expired.length) return;
     const ids = new Set(expired.map(client => client.id));
+    this.departures = expired.map(client => client.id);
     this.clients = this.clients.filter(client => !ids.has(client.id));
     if (this.held && ids.has(this.held.client.id)) this.held = null;
     for (const desk of desks) {

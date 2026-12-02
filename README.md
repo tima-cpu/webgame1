@@ -5,7 +5,7 @@ A 45-second Xmethod game slice. Run the office, hand folders to specialists, and
 - **App Icon** goes from Design to the client.
 - **App Release** goes from Design to Development to QA, then to the client.
 
-Click or tap a station. The manager runs there and interacts on arrival. Choose one of up to three clients at the counter, or click the counter to take the oldest waiting brief. Finished folders go back to that counter and are matched to the original client by number. Clients can leave even while their order is in progress.
+Click or tap a station directly in the office. The manager runs there and interacts on arrival. Choose one of up to three clients at the counter, or click the counter to take the oldest waiting brief. Each client bubble shows the order number and first desk. Finished folders go back to that counter and are matched to the original client by number. Clients can leave even while their order is in progress. Keyboard players can tab to the customer and station controls.
 
 The bubble above each desk shows an empty tray when available, an hourglass while working, and a checked folder when ready. The number in the bubble matches the client who ordered the work.
 

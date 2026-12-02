@@ -26,10 +26,12 @@ const folderRoute = element('folderRoute');
 const feedback = element('feedback');
 const curtain = element('curtain');
 const command = element('command');
+const heldPanel = element('heldPanel');
 const start = element<HTMLButtonElement>('start');
 const buttons = new Map<Station, HTMLButtonElement>();
 const queueCards = new Map<number, HTMLButtonElement>();
 const clientColors = ['#9ec2ff', '#e3b2ff', '#ffe29a', '#a8e8d4'];
+const roleLabels = { design:'DESIGN',dev:'DEV',qa:'QA',client:'CLIENT' } as const;
 let lastFolder: Folder | null = null;
 let lastPhase: Shift['phase'] = 'intro';
 
@@ -56,6 +58,7 @@ function renderInterface() {
   if (energy.textContent !== charge) energy.textContent = charge;
   energy.classList.toggle('urgent', shift.energy <= 2);
   if (feedback.textContent !== shift.message) feedback.textContent = shift.message;
+  heldPanel.hidden = shift.phase !== 'playing' || !(shift.held || shift.hasCoffee);
   for (const [station, button] of buttons) {
     const status = stationStatus(station);
     const label = button.querySelector('small')!;
@@ -94,7 +97,7 @@ function renderInterface() {
   curtain.hidden = shift.phase === 'playing';
   command.inert = shift.phase !== 'playing';
   if (shift.phase === 'playing') {
-    buttons.get('client')?.focus({ preventScroll: true });
+    element('canvas').focus({ preventScroll: true });
     return;
   }
   element('examples').hidden = true;
@@ -107,7 +110,7 @@ function renderInterface() {
 
 class Office extends Phaser.Scene {
   private manager!: Phaser.GameObjects.Sprite;
-  private visitors: { avatar: Phaser.GameObjects.Sprite; marker: ReturnType<typeof makeStatusBubble>; patience: Phaser.GameObjects.Rectangle; queueX: number }[] = [];
+  private visitors: { avatar: Phaser.GameObjects.Sprite; hit: Phaser.GameObjects.Zone; marker: ReturnType<typeof makeStatusBubble>; patience: Phaser.GameObjects.Rectangle; queueX: number }[] = [];
   private folder!: Phaser.GameObjects.Container;
   private folderSymbol!: Phaser.GameObjects.Text;
   private notePaper!: Phaser.GameObjects.Rectangle;
@@ -121,6 +124,7 @@ class Office extends Phaser.Scene {
   private actors = new Map<Desk, Phaser.GameObjects.Image>();
   private progress = new Map<Desk, Phaser.GameObjects.Rectangle>();
   private arrivalEffect: Phaser.GameObjects.Image | Phaser.GameObjects.Text | null = null;
+  private floatingNote: Phaser.GameObjects.Text | null = null;
 
   preload() {
     for (const key of art) {
@@ -151,21 +155,22 @@ class Office extends Phaser.Scene {
     for (let i=0;i<orderCount;i++) {
       this.anims.create({ key: 'customer-'+i, frames: this.anims.generateFrameNumbers('customers',{ frames:[i,i+4] }), frameRate:2+i*.38, repeat:-1, yoyo:true, repeatDelay:250+i*210 });
       const avatar = this.add.sprite(60, 499, 'customers',i).setOrigin(.5, 1)
-        .setScale(.72).setDepth(2).setVisible(false);
-      avatar.setInteractive({ useHandCursor: true });
-      avatar.on('pointerdown', () => this.go('client',i+1));
-      const marker = makeStatusBubble(this,0,0);
-      marker.bubble.setScale(.91).setDepth(5).setVisible(false);
-      marker.icon.setX(-15);
-      marker.number.setText('#'+(i+1));
+        .setScale(.89).setDepth(2).setVisible(false);
+      const hit = this.add.zone(0,0,101,181).setOrigin(.5,1).setDepth(7)
+        .setInteractive({ useHandCursor:true }).setVisible(false);
+      hit.on('pointerdown', () => this.go('client',i+1));
+      const marker = makeStatusBubble(this,0,0,105);
+      marker.bubble.setDepth(5).setVisible(false);
+      marker.icon.setPosition(-32,-1);
+      marker.number.setPosition(-16,-1).setFontSize(12);
       const patience = this.add.rectangle(0, 0, 44, 5, 0x9ec2ff).setOrigin(0,.5).setDepth(5).setVisible(false);
-      this.visitors.push({ avatar, marker, patience, queueX:0 });
+      this.visitors.push({ avatar, hit, marker, patience, queueX:0 });
     }
     for (const [key, frames] of [['run', [0,1,2,3]], ['run-carry', [4,5,6,7]]] as const) {
       this.anims.create({ key, frames: this.anims.generateFrameNumbers('manager-run', { frames: [...frames] }), frameRate: 11, repeat: -1 });
     }
     this.manager = this.add.sprite(home.x, home.y, 'manager-idle').setOrigin(.5, .94)
-      .setScale(.36).setDepth(5);
+      .setScale(.45).setDepth(5);
     this.folderSymbol = this.add.text(0, 0, '', { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#162468' }).setOrigin(.5);
     this.notePaper = this.add.rectangle(0, 0, 25, 30, 0xd9e1ff).setStrokeStyle(3, 0x383faa);
     this.coffeeIcon = this.add.image(0,-1,'status-coffee').setScale(1.3);
@@ -180,12 +185,13 @@ class Office extends Phaser.Scene {
       const center = settings.left + settings.width * .5;
       const signX = id === 'client' ? 78 : center;
       const signY = id === 'client' ? 392 : counter ? 474 : 263;
-      this.add.text(signX, signY, id === 'client' ? 'RECEPTION' : settings.title, {
+      const sign = this.add.text(counter ? signX : signX+10, signY, id === 'client' ? 'RECEPTION' : settings.title, {
         fontFamily: 'monospace', fontStyle: 'bold', fontSize: counter ? '17px' : '16px',
         color: counter ? '#ffe4a0' : '#f5f4ff', backgroundColor: '#111834',
         padding: { x: 7, y: 4 }
       }).setOrigin(.5).setDepth(4);
-      if (counter) this.badges.set(id, this.add.text(id === 'client' ? 201 : center, counter ? 325 : 111, '', {
+      if (!counter) this.add.image(sign.x-sign.width/2-9,signY,'status-'+id).setDepth(4);
+      if (id === 'coffee') this.badges.set(id, this.add.text(center,325,'', {
         fontFamily: 'monospace', fontStyle: 'bold', align: 'center', fontSize: '14px',
         padding: { x: 7, y: 5 }, backgroundColor: '#1b2860'
       }).setOrigin(.5).setDepth(4).setVisible(false));
@@ -208,6 +214,8 @@ class Office extends Phaser.Scene {
       this.path = [];
       this.arrivalEffect?.destroy();
       this.arrivalEffect = null;
+      this.floatingNote?.destroy();
+      this.floatingNote = null;
       this.manager.setPosition(home.x, home.y).setFlipX(false);
       renderInterface();
     });
@@ -242,6 +250,21 @@ class Office extends Phaser.Scene {
     const action = shift.interact(station,this.selectedClient);
     if (action === 'wake') this.animateWake(carriedCoffee);
     else if (action !== 'none') this.animateHandoff(station, action, shift.score - previousCash);
+    else {
+      const y = station === 'client' || station === 'coffee' ? 294 : 70;
+      this.showNotice(stations[station].x,y,shift.message);
+    }
+  }
+
+  private showNotice(x: number, y: number, message: string) {
+    this.floatingNote?.destroy();
+    const note = this.add.text(Phaser.Math.Clamp(x,125,875),y,message,{
+      fontFamily:'monospace', fontStyle:'bold', fontSize:'15px', align:'center', color:'#fff6e2',
+      backgroundColor:'#172249', padding:{x:8,y:5},wordWrap:{width:232},
+    }).setOrigin(.5,1).setDepth(14);
+    this.floatingNote = note;
+    this.tweens.add({ targets:note, y:y-26, alpha:0, delay:1240,duration:410,
+      onComplete:()=>{ if (this.floatingNote===note) this.floatingNote=null; note.destroy(); } });
   }
 
   private animateWake(withCoffee: boolean) {
@@ -256,7 +279,7 @@ class Office extends Phaser.Scene {
     const settings = stations[station];
     const deskX = counter ? settings.left + settings.width * .54 : settings.x;
     const deskY = counter ? 420 : 238;
-    const managerY = this.manager.y - 111;
+    const managerY = this.manager.y - 131;
     const receive = action === 'receive';
     const paper = action === 'coffee' ? this.add.image(deskX,deskY,'status-coffee') : this.add.text(receive ? deskX : this.manager.x, receive ? deskY : managerY, payout ? '+' + payout + ' €' : '▤', {
       fontFamily: 'monospace', fontStyle: 'bold', fontSize: '25px', color: payout ? '#ffd777' : '#dce4ff',
@@ -298,16 +321,16 @@ class Office extends Phaser.Scene {
     const carrying = Boolean(carried || shift.hasCoffee);
     const moving = shift.phase === 'playing' && this.path.length > 0;
     if (moving) {
-      this.manager.setScale(.59).setOrigin(.5,.91).play(carrying ? 'run-carry' : 'run',true);
+      this.manager.setScale(.74).setOrigin(.5,.91).play(carrying ? 'run-carry' : 'run',true);
     } else {
       this.manager.stop();
-      if (carrying) this.manager.setTexture('manager-carry-idle').setScale(.59).setOrigin(.5,.91);
-      else this.manager.setTexture('manager-idle').setScale(.36).setOrigin(.5,.94);
+      if (carrying) this.manager.setTexture('manager-carry-idle').setScale(.74).setOrigin(.5,.91);
+      else this.manager.setTexture('manager-idle').setScale(.45).setOrigin(.5,.94);
     }
     this.folder.setVisible(carrying);
     if (carrying) {
       const bounce = moving ? Math.round(Math.sin(shift.elapsed*34)*2) : 0;
-      this.folder.setPosition(this.manager.x + (this.manager.flipX ? -8 : 8), this.manager.y - 109 + bounce);
+      this.folder.setPosition(this.manager.x + (this.manager.flipX ? -10 : 10), this.manager.y - 133 + bounce);
       this.notePaper.setVisible(Boolean(carried));
       this.folderSymbol.setVisible(Boolean(carried)).setText(carried ? '#' + carried.client.id : '');
       this.coffeeIcon.setVisible(shift.hasCoffee);
@@ -320,13 +343,14 @@ class Office extends Phaser.Scene {
     const seconds = delta / 1000;
     shift.update(seconds);
     if (shift.phase === 'playing') this.move(seconds);
+    if (shift.departures.length) {
+      const first = this.visitors[shift.departures[0]-1].avatar;
+      this.showNotice(first.x,first.y-182,shift.departures.length===1 ? 'Client #' + shift.departures[0] + ' left' : shift.departures.length + ' clients left');
+    }
 
     this.renderClients();
     this.renderManager();
 
-    const client = this.badges.get('client')!;
-    client.setVisible(shift.phase === 'playing')
-      .setText(shift.waitingCount ? shift.waitingCount + ' WAITING' : 'CLIENT QUEUE');
     this.badges.get('coffee')!.setVisible(shift.brewing)
       .setText('BREWING' + '.'.repeat(1+Math.floor(shift.elapsed*5)%3));
     this.steam.forEach((puff,index)=>{
@@ -370,12 +394,13 @@ class Office extends Phaser.Scene {
         if (sprite.avatar.visible) {
           this.tweens.killTweensOf(sprite.avatar);
           sprite.avatar.setVisible(false).stop();
+          sprite.hit.setVisible(false);
           sprite.marker.bubble.setVisible(false);
           sprite.patience.setVisible(false);
         }
         return;
       }
-      const x = 129+slot*69;
+      const x = 131+slot*106;
       const y = 494+slot*11;
       if (!sprite.avatar.visible) {
         sprite.avatar.setPosition(x-20,y-5).setAlpha(.2).setVisible(true).play('customer-'+index);
@@ -386,10 +411,13 @@ class Office extends Phaser.Scene {
         this.tweens.add({ targets:sprite.avatar, x,y,alpha:1,duration:230,ease:'Quad.easeOut' });
         sprite.queueX = x;
       }
-      sprite.marker.bubble.setPosition(sprite.avatar.x,sprite.avatar.y-145).setVisible(true);
-      const requestIcon = client.brief.route.length > 2 ? 'release' : client.brief.route[0];
+      sprite.hit.setPosition(sprite.avatar.x,sprite.avatar.y).setVisible(true);
+      sprite.marker.bubble.setPosition(sprite.avatar.x,sprite.avatar.y-169).setVisible(true);
+      const requestIcon = client.brief.route[0];
+      const label = '#'+ client.id + ' ' + roleLabels[requestIcon];
+      if (sprite.marker.number.text !== label) sprite.marker.number.setText(label);
       if (sprite.marker.icon.texture.key !== 'status-' + requestIcon) sprite.marker.icon.setTexture('status-' + requestIcon);
-      sprite.patience.setPosition(sprite.avatar.x-22,sprite.avatar.y-116).setVisible(true)
+      sprite.patience.setPosition(sprite.avatar.x-22,sprite.avatar.y-137).setVisible(true)
         .setScale(Phaser.Math.Clamp((client.deadline-shift.elapsed)/client.brief.patience,0,1),1)
         .setFillStyle(client.deadline-shift.elapsed < 5 ? 0xff9a80 : Number('0x'+clientColors[index].slice(1)));
     });
@@ -406,7 +434,7 @@ class Office extends Phaser.Scene {
         card.type = 'button';
         card.innerHTML = '<strong></strong><small></small><progress></progress>';
         card.style.setProperty('--client-color',clientColors[client.id-1]);
-        card.querySelector('strong')!.textContent = '#' + client.id + ' ' + client.brief.title;
+        card.querySelector('strong')!.textContent = '#' + client.id + ' ' + client.brief.title + ' · ' + roleLabels[client.brief.route[0]];
         card.addEventListener('click',() => this.go('client',client.id));
         queueCards.set(client.id,card);
         queue.append(card);

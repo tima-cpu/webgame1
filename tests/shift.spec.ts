@@ -5,17 +5,40 @@ function station(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true });
 }
 
+const scenePoints: Record<string,[number,number]> = {
+  'Client Counter':[67,398], Design:[535,256], Development:[318,256], QA:[760,256], Coffee:[835,425],
+};
+
+async function clickScene(page: Page, x: number, y: number, touch=false) {
+  const scene = page.locator('canvas');
+  const bounds = (await scene.boundingBox())!;
+  const options = {position:{x:bounds.width*x/1000,y:bounds.height*y/563}};
+  if (touch) await scene.tap(options);
+  else await scene.click(options);
+}
+
+function clickStation(page:Page,name:string,touch=false) {
+  return clickScene(page,...scenePoints[name],touch);
+}
+
+async function clickClientOrder(page:Page,label:string) {
+  const clients = page.locator('#queue button');
+  await expect(clients.filter({hasText:label})).toHaveCount(1);
+  const index = (await clients.allTextContents()).findIndex(text=>text.includes(label));
+  await clickScene(page,131+index*106,457+index*11);
+}
+
 async function start(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /Start shift/ }).click();
 }
 
 async function runDesk(page: Page, name: string) {
-  await station(page, name).click();
+  await clickStation(page,name);
   await expect(station(page,name)).toHaveText(/Ready · pick up|Asleep · wake up/);
-  if ((await station(page,name).textContent())?.includes('Asleep')) await station(page,name).click();
+  if ((await station(page,name).textContent())?.includes('Asleep')) await clickStation(page,name);
   await expect(station(page, name)).toContainText('Ready · pick up');
-  await station(page, name).click();
+  await clickStation(page,name);
 }
 
 test('mouse input and both order routes', async ({page}) => {
@@ -24,10 +47,8 @@ test('mouse input and both order routes', async ({page}) => {
   page.on('pageerror', error => errors.push(error.message));
   await start(page);
   await expect(page.locator('#queue button')).toHaveCount(2);
-  const scene = page.locator('canvas');
-  const bounds = await scene.boundingBox();
-  expect(bounds).not.toBeNull();
-  const clickClient = () => scene.click({position: {x: bounds!.width * .09, y: bounds!.height * .71}});
+  const clickClient = () => clickStation(page,'Client Counter');
+  await expect(page.locator('#heldPanel')).toBeHidden();
   await clickClient();
   await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Design');
@@ -37,34 +58,34 @@ test('mouse input and both order routes', async ({page}) => {
   await expect(page.locator('#score')).toHaveText('€100');
 
   await expect(page.locator('#energy')).toHaveText('6/10');
-  await station(page, 'Coffee').click();
+  await clickStation(page,'Coffee');
   await expect(station(page, 'Coffee')).toContainText('Brewing');
   await expect(page.locator('#energy')).toHaveText('10/10');
   await expect(page.locator('#queue')).not.toContainText('#1 App Icon');
-  await station(page, 'Client Counter').click();
+  await clickClient();
   await expect(page.locator('#folderName')).toHaveText('#2 App Release');
   await runDesk(page, 'Design');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Development');
-  await station(page, 'Client Counter').click();
+  await clickClient();
   await expect(page.locator('#feedback')).toContainText('still has work left');
   await expect(page.locator('#score')).toHaveText('€100');
   await runDesk(page, 'Development');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: QA');
   await runDesk(page, 'QA');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Client');
-  await station(page, 'Client Counter').click();
+  await clickClient();
   await expect(page.locator('#score')).toHaveText('€420');
-  await station(page, 'Coffee').click();
+  await clickStation(page,'Coffee');
   await expect(page.locator('#energy')).toHaveText('10/10');
-  await page.locator('#queue button').filter({ hasText: '#3 Login Fix' }).click();
+  await clickClientOrder(page,'#3 Login Fix');
   await expect(page.locator('#folderName')).toHaveText('#3 Login Fix');
   await runDesk(page, 'Development');
-  await station(page, 'Client Counter').click();
+  await clickClient();
   await expect(page.locator('#score')).toHaveText('€540');
-  await page.locator('#queue button').filter({ hasText: '#4 Checkout Test' }).click();
+  await clickClientOrder(page,'#4 Checkout Test');
   await expect(page.locator('#folderName')).toHaveText('#4 Checkout Test');
   await runDesk(page, 'QA');
-  await station(page, 'Client Counter').click();
+  await clickClient();
   await expect(page.getByRole('heading', { name: 'Release delivered.' })).toBeVisible();
   await expect(page.locator('#score')).toHaveText('€660');
   await page.screenshot({path: 'test-results/results-preview.png'});
@@ -79,18 +100,30 @@ test('touch on a narrow phone', async ({browser}) => {
   try {
     await page.goto('/');
     await page.getByRole('button', { name: /Start shift/ }).tap();
-    await station(page, 'Client Counter').tap();
+    await clickStation(page,'Client Counter',true);
     await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
-    await station(page, 'Design').tap();
+    await clickStation(page,'Design',true);
     await expect(station(page, 'Design')).toContainText('Ready · pick up');
-    await station(page, 'Design').tap();
+    await clickStation(page,'Design',true);
     await expect(page.locator('[aria-current=step]')).toHaveText('Next: Client');
-    await expect(station(page, 'Client Counter')).toBeInViewport();
+    await expect(page.locator('#controls')).toHaveCSS('clip-path','inset(50%)');
+    await expect(page.locator('#heldPanel')).toBeVisible();
     await page.screenshot({path: 'test-results/mobile-preview.png'});
     expect(await page.locator('body').evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(375);
   } finally {
     await context.close();
   }
+});
+
+test('keyboard controls can be revealed without keeping a duplicate toolbar on screen', async ({page}) => {
+  await start(page);
+  await expect(page.locator('#queue')).toHaveCSS('clip-path','inset(50%)');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#queue button').first()).toBeFocused();
+  await expect(page.locator('#queue')).toHaveCSS('clip-path','none');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#heldPanel')).toBeVisible();
+  await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
 });
 
 test('patience and ownership persist while an order is being processed', () => {
@@ -107,6 +140,7 @@ test('patience and ownership persist while an order is being processed', () => {
   expect(shift.interact('coffee')).toBe('coffee');
   shift.update(.6);
   expect(shift.jobs.design).toBeUndefined();
+  expect(shift.departures).toEqual([1]);
   expect(shift.missed).toBe(1);
   expect(shift.brewing).toBe(true);
   shift.update(1);
@@ -136,18 +170,17 @@ test('customers have visible idle animation and a clickable queue', async ({page
   const firstFrame = await page.screenshot({clip});
   await expect.poll(async () => (await page.screenshot({clip})).equals(firstFrame)).toBe(false);
   await page.screenshot({path:'test-results/entrance-preview.png'});
-  const clientThree = {x:bounds.width * .255,y:bounds.height * .86};
-  await scene.click({position:clientThree});
+  await clickClientOrder(page,'#3 Login Fix');
   await expect(page.locator('#folderName')).toHaveText('#3 Login Fix');
   await page.screenshot({path:'test-results/carry-overhead.png'});
-  await station(page,'Development').click();
+  await clickStation(page,'Development');
   await expect(station(page,'Development')).toContainText('Working');
   await page.screenshot({path:'test-results/status-working.png'});
   await expect(station(page,'Development')).toContainText('Asleep');
   await page.screenshot({path:'test-results/developer-sleep.png'});
-  await station(page,'Coffee').click();
+  await clickStation(page,'Coffee');
   await expect(page.locator('#folderName')).toHaveText('Coffee for Development');
-  await station(page,'Development').click();
+  await clickStation(page,'Development');
   await expect(station(page,'Development')).toContainText('Ready · pick up');
   await expect(page.locator('#feedback')).toContainText('Order #3 is ready at Development');
   expect(await page.evaluate(() => window.scrollY)).toBe(0);

@@ -67,12 +67,12 @@ export function makeStatusTextures(scene: Phaser.Scene) {
   graphics.destroy();
 }
 
-export function makeStatusBubble(scene: Phaser.Scene, x: number, y: number) {
+export function makeStatusBubble(scene: Phaser.Scene, x: number, y: number, width=70) {
   const outline = [
     [-31,-18], [31,-18], [31,-15], [35,-15], [35,14], [31,14], [31,18],
     [6,18], [6,22], [2,22], [2,26], [-7,18], [-31,18], [-31,14],
     [-35,14], [-35,-15], [-31,-15],
-  ].map(([px,py]) => new Phaser.Geom.Point(px,py));
+  ].map(([px,py]) => new Phaser.Geom.Point(px * width / 70,py));
   const shape = scene.add.graphics().fillStyle(0xf1f3ff,1).fillPoints(outline,true)
     .lineStyle(2,0x243766,1).strokePoints(outline,true);
   const icon = scene.add.image(0,-1,'status-idle');
