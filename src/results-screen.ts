@@ -4,6 +4,7 @@ import type { summarize } from './results';
 type Summary = ReturnType<typeof summarize>;
 type Row = { alias:string; score:number; level:number; delivered:number; profile:string };
 type BoardResponse = { week:string; top:Row[]; rank:number|null; error?:string };
+const sharedLeaderboard = import.meta.env.MODE !== 'github-pages';
 
 export function resultsScreen() {
   const get = <T extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as T;
@@ -104,7 +105,7 @@ export function resultsScreen() {
       get('consentLabel').hidden=true;
       consent.required=false;
       post.disabled=false;
-      form.hidden=summary.delivered===0;
+      form.hidden=!sharedLeaderboard || summary.delivered===0;
       get('eyebrow').textContent = 'SHIFT COMPLETE';
       get('headline').textContent = summary.profile.name;
       get('description').textContent = '€' + summary.score + ' · Level ' + summary.level;
@@ -123,7 +124,8 @@ export function resultsScreen() {
         item.append(stat,name); metrics.append(item);
       }
       entries.replaceChildren();
-      void loadBoard();
+      if (sharedLeaderboard) void loadBoard();
+      else boardStatus.textContent = 'Shared scores are unavailable in this demo.';
     },
   };
 }

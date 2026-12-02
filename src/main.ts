@@ -136,9 +136,10 @@ class Office extends Phaser.Scene {
 
   preload() {
     for (const key of art) {
-      if (key === 'customers') this.load.spritesheet(key, './art/customers.png', { frameWidth: 112, frameHeight: 160 });
-      else if (key === 'manager-run') this.load.spritesheet(key, './art/manager-run.png', { frameWidth: 144, frameHeight: 176 });
-      else this.load.image(key, './art/' + key + '.png');
+      const url = import.meta.env.BASE_URL + 'art/' + key + '.png';
+      if (key === 'customers') this.load.spritesheet(key, url, { frameWidth: 112, frameHeight: 160 });
+      else if (key === 'manager-run') this.load.spritesheet(key, url, { frameWidth: 144, frameHeight: 176 });
+      else this.load.image(key, url);
     }
   }
 

@@ -29,3 +29,7 @@ npm test
 Use `npm run build` as the Pages build command and `dist` as the output directory. Set the build environment to Node.js 24. Create a D1 database, apply `migrations/0001_leaderboard.sql`, and bind it to the Pages project as `DB`. The repository’s `functions/api/leaderboard.ts` serves the API.
 
 The weekly board rolls over on Mondays at 00:00 UTC. It ranks by level, then score, delivered orders, misses and time. The server replays the shift to calculate the result. The public response exposes rankings, while optional contact email stays in the database. Configure access and your retention policy before using it as a lead campaign.
+
+## GitHub Pages demo
+
+The GitHub Actions workflow publishes the frontend on main at https://tima-cpu.github.io/webgame1/. The demo includes gameplay, the manager profile and result sharing. The shared leaderboard requires the server-backed build described above.
