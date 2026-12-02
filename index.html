@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11142c">
+  <title>Deadline Rush · Xmethod</title>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="brand"><b aria-hidden="true">×</b> XMETHOD</div>
+      <h1>Deadline Rush</h1>
+      <div class="scoreboard"><output id="time" aria-label="Time remaining">00:45</output><output id="score" aria-label="Cash">€0</output></div>
+    </header>
+    <section class="game-shell" aria-label="Game">
+      <div id="office" class="office">
+        <div id="canvas" class="canvas"></div>
+        <div id="curtain" class="curtain">
+          <div class="panel" role="dialog" aria-modal="true" aria-labelledby="headline">
+            <p class="eyebrow" id="eyebrow">45-SECOND SHIFT</p>
+            <h2 id="headline">Save the release.</h2>
+            <p id="description">Click a station. Your manager runs there. Pick up each folder and follow its next step until it reaches the client.</p>
+            <div class="examples" id="examples">
+              <p><strong>App Icon</strong><span>Design → Client</span></p>
+              <p><strong>App Release</strong><span>Design → Development → QA → Client</span></p>
+            </div>
+            <button type="button" class="primary" id="start" autofocus>Start shift <span aria-hidden="true">→</span></button>
+          </div>
+        </div>
+      </div>
+      <div class="command" id="command" inert>
+        <nav id="controls" aria-label="Office stations"></nav>
+        <section class="folder" aria-label="Carried folder">
+          <div class="folder-title"><span class="folder-icon" id="folderIcon" aria-hidden="true">▤</span><div><span class="eyebrow">IN HAND</span><strong id="folderName">No folder</strong></div></div>
+          <div><ol id="folderRoute" aria-label="Order route"></ol><p id="feedback" aria-live="polite">Start at Take Orders.</p></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
