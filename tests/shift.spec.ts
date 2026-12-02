@@ -12,6 +12,8 @@ async function start(page: Page) {
 
 async function runDesk(page: Page, name: string) {
   await station(page, name).click();
+  await expect(station(page,name)).toHaveText(/Ready · pick up|Asleep · wake up/);
+  if ((await station(page,name).textContent())?.includes('Asleep')) await station(page,name).click();
   await expect(station(page, name)).toContainText('Ready · pick up');
   await station(page, name).click();
 }
@@ -108,7 +110,14 @@ test('patience and ownership persist while an order is being processed', () => {
   expect(shift.missed).toBe(1);
   expect(shift.brewing).toBe(true);
   shift.update(1);
-  expect(shift.energy).toBe(10);
+  expect(shift.hasCoffee).toBe(true);
+  const progress = shift.progress('dev');
+  shift.update(.5);
+  expect(shift.progress('dev')).toBe(progress);
+  expect(shift.interact('dev')).toBe('wake');
+  expect(shift.hasCoffee).toBe(false);
+  shift.update(.4);
+  expect(shift.ready('dev')).toBe(true);
   expect(shift.interact('dev')).toBe('receive');
   expect(shift.interact('client', 2)).toBe('deliver');
   expect(shift.clients.map(client => client.id)).toEqual([2, 4]);
@@ -130,9 +139,15 @@ test('customers have visible idle animation and a clickable queue', async ({page
   const clientThree = {x:bounds.width * .255,y:bounds.height * .86};
   await scene.click({position:clientThree});
   await expect(page.locator('#folderName')).toHaveText('#3 Login Fix');
+  await page.screenshot({path:'test-results/carry-overhead.png'});
   await station(page,'Development').click();
   await expect(station(page,'Development')).toContainText('Working');
   await page.screenshot({path:'test-results/status-working.png'});
+  await expect(station(page,'Development')).toContainText('Asleep');
+  await page.screenshot({path:'test-results/developer-sleep.png'});
+  await station(page,'Coffee').click();
+  await expect(page.locator('#folderName')).toHaveText('Coffee for Development');
+  await station(page,'Development').click();
   await expect(station(page,'Development')).toContainText('Ready · pick up');
   await expect(page.locator('#feedback')).toContainText('Order #3 is ready at Development');
   expect(await page.evaluate(() => window.scrollY)).toBe(0);

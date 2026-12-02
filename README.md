@@ -11,6 +11,8 @@ The bubble above each desk shows an empty tray when available, an hourglass whil
 
 Collecting, passing, and delivering folders each use one energy. At zero the manager slows down. Coffee takes about a second and a half and restores all ten points. Client patience keeps ticking while it brews.
 
+Development falls asleep during its first assignment. Visit the desk to resume work, or visit the coffee machine with empty hands to brew a cup for Development. A delivered cup wakes the developer and shortens the remaining work time.
+
 ## Local development
 
 Use Node.js 24.

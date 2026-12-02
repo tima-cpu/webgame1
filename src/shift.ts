@@ -26,7 +26,7 @@ const queueMax = 3;
 export type Client = { id: number; brief: Brief; deadline: number; accepted: boolean };
 export type Folder = { client: Client; step: number };
 type Job = { folder: Folder; readyAt: number; duration: number };
-export type Interaction = 'receive' | 'give' | 'deliver' | 'coffee' | 'none';
+export type Interaction = 'receive' | 'give' | 'deliver' | 'coffee' | 'wake' | 'none';
 
 export class Shift {
   elapsed = 0;
@@ -40,12 +40,17 @@ export class Shift {
   releaseDelivered = false;
   energy = energyMax;
   coffeeUntil = 0;
+  hasCoffee = false;
+  private takeaway = false;
+  private dozed = false;
+  private sleepSince: number | null = null;
   private nextArrival = 0;
   message = 'Pick a client at the counter to take their brief.';
 
   get remaining() { return Math.max(0, 45 - this.elapsed); }
   get waitingCount() { return this.clients.filter(client => !client.accepted).length; }
   get brewing() { return this.coffeeUntil > this.elapsed; }
+  get developerAsleep() { return this.sleepSince !== null; }
 
   start() {
     this.elapsed = 0;
@@ -56,6 +61,8 @@ export class Shift {
     this.delivered = this.missed = this.score = this.nextArrival = this.coffeeUntil = 0;
     this.releaseDelivered = false;
     this.energy = energyMax;
+    this.hasCoffee = this.takeaway = this.dozed = false;
+    this.sleepSince = null;
     this.message = 'Pick a client at the counter to take their brief.';
     this.admit();
   }
@@ -70,18 +77,33 @@ export class Shift {
       this.clients = [];
       this.jobs = {};
       this.held = null;
+      this.sleepSince = null;
+      this.coffeeUntil = 0;
+      this.hasCoffee = false;
       this.phase = this.releaseDelivered ? 'won' : 'timeout';
       return;
     }
+    const development = this.jobs.dev;
+    if (!this.dozed && development && this.elapsed >= development.readyAt - development.duration * .55) {
+      this.dozed = true;
+      this.sleepSince = development.readyAt - development.duration * .55;
+      this.message = 'Development fell asleep. Visit the desk to wake them, or bring coffee.';
+    }
     const finished = desks.find(desk => {
       const job = this.jobs[desk];
-      return job && job.readyAt > previousElapsed && job.readyAt <= this.elapsed;
+      return this.ready(desk) && job && job.readyAt > previousElapsed;
     });
     if (finished) this.message = 'Order #' + this.jobs[finished]!.folder.client.id + ' is ready at ' + stations[finished].title + '.';
     if (this.coffeeUntil && this.elapsed >= this.coffeeUntil) {
       this.coffeeUntil = 0;
-      this.energy = energyMax;
-      this.message = 'Coffee ready. Energy restored.';
+      if (this.takeaway && this.developerAsleep) {
+        this.hasCoffee = true;
+        this.message = 'Coffee is ready to carry. Deliver it to Development.';
+      } else {
+        this.energy = energyMax;
+        this.message = 'Coffee ready. Energy restored.';
+      }
+      this.takeaway = false;
     }
     this.admit();
     this.finishWhenServed();
@@ -93,19 +115,48 @@ export class Shift {
 
   ready(desk: Desk) {
     const job = this.jobs[desk];
-    return Boolean(job && this.elapsed >= job.readyAt);
+    return Boolean(job && !(desk === 'dev' && this.developerAsleep) && this.elapsed >= job.readyAt);
+  }
+
+  progress(desk: Desk) {
+    const job = this.jobs[desk];
+    if (!job) return 0;
+    const clock = desk === 'dev' ? this.sleepSince ?? this.elapsed : this.elapsed;
+    return Math.max(0, Math.min(1, 1 - (job.readyAt - clock) / job.duration));
   }
 
   interact(station: Station, clientId?: number): Interaction {
     if (this.phase !== 'playing' || this.brewing) return 'none';
     if (station === 'coffee') {
-      if (this.energy === energyMax) {
+      if (this.hasCoffee) {
+        this.hasCoffee = false;
+        this.energy = energyMax;
+        this.message = 'Drank the coffee. Energy restored.';
+        return 'coffee';
+      }
+      this.takeaway = this.developerAsleep && !this.held;
+      if (this.energy === energyMax && !this.takeaway) {
         this.message = 'Your energy is already full.';
         return 'none';
       }
       this.coffeeUntil = this.elapsed + 1.45;
-      this.message = 'Brewing coffee. Clients are still waiting.';
+      this.message = this.takeaway ? 'Brewing coffee for Development.' : 'Brewing coffee. Clients are still waiting.';
       return 'coffee';
+    }
+    if (station === 'dev' && this.developerAsleep) {
+      const job = this.jobs.dev!;
+      const boosted = this.hasCoffee;
+      const frozenAt = this.sleepSince!;
+      const remaining = Math.max(.18, job.readyAt - frozenAt);
+      job.readyAt = this.elapsed + (boosted ? remaining * .25 : remaining);
+      this.sleepSince = null;
+      this.hasCoffee = false;
+      this.message = boosted ? 'Coffee delivered. Development is working faster.' : 'Development woke up and got back to work.';
+      return 'wake';
+    }
+    if (this.hasCoffee) {
+      this.message = 'You are carrying coffee. Take it to Development or drink it at the coffee machine.';
+      return 'none';
     }
     if (station === 'client') {
       if (this.held) return this.deliver();
@@ -175,7 +226,10 @@ export class Shift {
     if (this.held && ids.has(this.held.client.id)) this.held = null;
     for (const desk of desks) {
       const folder = this.jobs[desk]?.folder;
-      if (folder && ids.has(folder.client.id)) delete this.jobs[desk];
+      if (folder && ids.has(folder.client.id)) {
+        delete this.jobs[desk];
+        if (desk === 'dev') this.sleepSince = null;
+      }
     }
     this.missed += expired.length;
     this.message = expired.length === 1 ? 'Client #' + expired[0].id + ' left. Their brief expired.' : expired.length + ' clients left.';

@@ -8,7 +8,7 @@ const height = 563;
 const aisle = 380;
 const home = new Phaser.Math.Vector2(490, 487);
 const shift = new Shift();
-const art = ['office', 'work-a', 'work-b', 'rest', 'customers', 'manager-idle', 'manager-a', 'manager-b'] as const;
+const art = ['office', 'work-a', 'work-b', 'rest', 'dev-sleep', 'customers', 'manager-idle', 'manager-carry-idle', 'manager-run'] as const;
 const crops: Record<Desk, [number, number]> = { dev: [244, 360], design: [456, 565], qa: [689, 791] };
 const bubbleX: Record<Desk, number> = { dev: 310, design: 516, qa: 746 };
 
@@ -39,8 +39,9 @@ function timeLabel(seconds: number) {
 
 function stationStatus(station: Station) {
   if (station === 'client') return shift.waitingCount ? shift.waitingCount + ' new' : 'Return folders here';
-  if (station === 'coffee') return shift.brewing ? 'Brewing…' : shift.energy === energyMax ? 'Energy full' : 'Restore energy';
+  if (station === 'coffee') return shift.brewing ? 'Brewing…' : shift.hasCoffee ? 'Drink coffee' : shift.developerAsleep && !shift.held ? 'Brew for Dev' : shift.energy === energyMax ? 'Energy full' : 'Restore energy';
   if (!shift.jobs[station]) return 'Available';
+  if (station === 'dev' && shift.developerAsleep) return 'Asleep · wake up';
   if (!shift.ready(station)) return 'Working';
   return 'Ready · pick up';
 }
@@ -78,6 +79,15 @@ function renderInterface() {
       folderRoute.append(item);
     });
   }
+  if (shift.hasCoffee) {
+    if (folderName.textContent !== 'Coffee for Development') {
+      folderName.textContent = 'Coffee for Development';
+      folderIcon.textContent = '☕';
+    }
+  } else if (!shift.held && folderName.textContent !== 'No folder') {
+    folderName.textContent = 'No folder';
+    folderIcon.textContent = '▤';
+  }
 
   if (lastPhase === shift.phase) return;
   lastPhase = shift.phase;
@@ -97,9 +107,12 @@ function renderInterface() {
 
 class Office extends Phaser.Scene {
   private manager!: Phaser.GameObjects.Sprite;
-  private visitors: { avatar: Phaser.GameObjects.Sprite; badge: Phaser.GameObjects.Text; patience: Phaser.GameObjects.Rectangle; queueX: number }[] = [];
+  private visitors: { avatar: Phaser.GameObjects.Sprite; marker: ReturnType<typeof makeStatusBubble>; patience: Phaser.GameObjects.Rectangle; queueX: number }[] = [];
   private folder!: Phaser.GameObjects.Container;
   private folderSymbol!: Phaser.GameObjects.Text;
+  private notePaper!: Phaser.GameObjects.Rectangle;
+  private coffeeIcon!: Phaser.GameObjects.Image;
+  private steam: Phaser.GameObjects.Rectangle[] = [];
   private selected: Station | null = null;
   private selectedClient?: number;
   private path: Phaser.Math.Vector2[] = [];
@@ -107,11 +120,12 @@ class Office extends Phaser.Scene {
   private deskStatus = new Map<Desk, ReturnType<typeof makeStatusBubble>>();
   private actors = new Map<Desk, Phaser.GameObjects.Image>();
   private progress = new Map<Desk, Phaser.GameObjects.Rectangle>();
-  private arrivalEffect: Phaser.GameObjects.Text | null = null;
+  private arrivalEffect: Phaser.GameObjects.Image | Phaser.GameObjects.Text | null = null;
 
   preload() {
     for (const key of art) {
       if (key === 'customers') this.load.spritesheet(key, './art/customers.png', { frameWidth: 112, frameHeight: 160 });
+      else if (key === 'manager-run') this.load.spritesheet(key, './art/manager-run.png', { frameWidth: 144, frameHeight: 176 });
       else this.load.image(key, './art/' + key + '.png');
     }
   }
@@ -121,7 +135,7 @@ class Office extends Phaser.Scene {
     makeStatusTextures(this);
     for (const desk of desks) {
       const [left, right] = crops[desk];
-      for (const frame of ['work-a', 'work-b', 'rest']) {
+      for (const frame of desk === 'dev' ? ['work-a', 'work-b', 'rest', 'dev-sleep'] : ['work-a', 'work-b', 'rest']) {
         const texture = this.textures.get(frame);
         const bitmap = texture.getSourceImage();
         const x = Math.round(bitmap.width * left / width);
@@ -137,19 +151,26 @@ class Office extends Phaser.Scene {
     for (let i=0;i<orderCount;i++) {
       this.anims.create({ key: 'customer-'+i, frames: this.anims.generateFrameNumbers('customers',{ frames:[i,i+4] }), frameRate:2+i*.38, repeat:-1, yoyo:true, repeatDelay:250+i*210 });
       const avatar = this.add.sprite(60, 499, 'customers',i).setOrigin(.5, 1)
-        .setScale(.53).setDepth(2).setVisible(false);
+        .setScale(.72).setDepth(2).setVisible(false);
       avatar.setInteractive({ useHandCursor: true });
       avatar.on('pointerdown', () => this.go('client',i+1));
-      const badge = this.add.text(0, 0, '#'+(i+1), { fontFamily:'monospace', fontStyle:'bold', fontSize:'17px', backgroundColor:'#182650', color:clientColors[i], padding:{x:4,y:2} })
-        .setOrigin(.5).setDepth(5).setVisible(false);
+      const marker = makeStatusBubble(this,0,0);
+      marker.bubble.setScale(.91).setDepth(5).setVisible(false);
+      marker.icon.setX(-15);
+      marker.number.setText('#'+(i+1));
       const patience = this.add.rectangle(0, 0, 44, 5, 0x9ec2ff).setOrigin(0,.5).setDepth(5).setVisible(false);
-      this.visitors.push({ avatar, badge, patience, queueX:0 });
+      this.visitors.push({ avatar, marker, patience, queueX:0 });
     }
-    this.anims.create({ key: 'run', frames: [{ key: 'manager-a' }, { key: 'manager-b' }], frameRate: 10, repeat: -1 });
+    for (const [key, frames] of [['run', [0,1,2,3]], ['run-carry', [4,5,6,7]]] as const) {
+      this.anims.create({ key, frames: this.anims.generateFrameNumbers('manager-run', { frames: [...frames] }), frameRate: 11, repeat: -1 });
+    }
     this.manager = this.add.sprite(home.x, home.y, 'manager-idle').setOrigin(.5, .94)
       .setScale(.36).setDepth(5);
     this.folderSymbol = this.add.text(0, 0, '', { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#162468' }).setOrigin(.5);
-    this.folder = this.add.container(0, 0, [this.add.rectangle(0, 0, 24, 28, 0xd9e1ff).setStrokeStyle(3, 0x383faa), this.folderSymbol])
+    this.notePaper = this.add.rectangle(0, 0, 25, 30, 0xd9e1ff).setStrokeStyle(3, 0x383faa);
+    this.coffeeIcon = this.add.image(0,-1,'status-coffee').setScale(1.3);
+    this.steam = Array.from({length:3}, () => this.add.rectangle(0,0,5,5,0xdbe5ff).setDepth(5).setVisible(false));
+    this.folder = this.add.container(0, 0, [this.notePaper, this.folderSymbol, this.coffeeIcon])
       .setDepth(6).setVisible(false);
 
     for (const [id, settings] of Object.entries(stations) as [Station, typeof stations[Station]][]) {
@@ -217,8 +238,17 @@ class Office extends Phaser.Scene {
     const station = this.selected;
     this.selected = null;
     const previousCash = shift.score;
+    const carriedCoffee = shift.hasCoffee;
     const action = shift.interact(station,this.selectedClient);
-    if (action !== 'none') this.animateHandoff(station, action, shift.score - previousCash);
+    if (action === 'wake') this.animateWake(carriedCoffee);
+    else if (action !== 'none') this.animateHandoff(station, action, shift.score - previousCash);
+  }
+
+  private animateWake(withCoffee: boolean) {
+    const x = bubbleX.dev;
+    const effect = this.add.image(x,166,withCoffee ? 'status-coffee' : 'status-working').setScale(1.25).setDepth(11);
+    this.tweens.add({ targets:effect, y:123, scale:1.75, alpha:0, duration:490,
+      onComplete:()=>effect.destroy() });
   }
 
   private animateHandoff(station: Station, action: Interaction, payout: number) {
@@ -226,16 +256,16 @@ class Office extends Phaser.Scene {
     const settings = stations[station];
     const deskX = counter ? settings.left + settings.width * .54 : settings.x;
     const deskY = counter ? 420 : 238;
-    const managerY = this.manager.y - 44;
+    const managerY = this.manager.y - 111;
     const receive = action === 'receive';
-    const paper = this.add.text(receive ? deskX : this.manager.x, receive ? deskY : managerY, action === 'coffee' ? '☕' : payout ? '+' + payout + ' €' : '▤', {
+    const paper = action === 'coffee' ? this.add.image(deskX,deskY,'status-coffee') : this.add.text(receive ? deskX : this.manager.x, receive ? deskY : managerY, payout ? '+' + payout + ' €' : '▤', {
       fontFamily: 'monospace', fontStyle: 'bold', fontSize: '25px', color: payout ? '#ffd777' : '#dce4ff',
       stroke: '#151838', strokeThickness: 5,
     }).setOrigin(.5).setDepth(9);
     this.arrivalEffect?.destroy();
     this.arrivalEffect = paper;
     this.tweens.add({
-      targets: paper, x: receive ? this.manager.x : deskX, y: receive ? managerY : deskY - (payout ? 35 : 0),
+      targets: paper, x: receive ? this.manager.x : deskX, y: receive ? managerY : deskY - (payout || action==='coffee' ? 35 : 0),
       alpha: .2, duration: payout ? 520 : 270, ease: 'Quad.easeOut',
       onComplete: () => { if (this.arrivalEffect === paper) this.arrivalEffect = null; paper.destroy(); },
     });
@@ -260,9 +290,28 @@ class Office extends Phaser.Scene {
     }
     if (!this.path.length) {
       this.arrive();
-      if (this.manager.anims.isPlaying) this.manager.stop().setTexture('manager-idle');
+    }
+  }
+
+  private renderManager() {
+    const carried = shift.held;
+    const carrying = Boolean(carried || shift.hasCoffee);
+    const moving = shift.phase === 'playing' && this.path.length > 0;
+    if (moving) {
+      this.manager.setScale(.59).setOrigin(.5,.91).play(carrying ? 'run-carry' : 'run',true);
     } else {
-      this.manager.play('run', true);
+      this.manager.stop();
+      if (carrying) this.manager.setTexture('manager-carry-idle').setScale(.59).setOrigin(.5,.91);
+      else this.manager.setTexture('manager-idle').setScale(.36).setOrigin(.5,.94);
+    }
+    this.folder.setVisible(carrying);
+    if (carrying) {
+      const bounce = moving ? Math.round(Math.sin(shift.elapsed*34)*2) : 0;
+      this.folder.setPosition(this.manager.x + (this.manager.flipX ? -8 : 8), this.manager.y - 109 + bounce);
+      this.notePaper.setVisible(Boolean(carried));
+      this.folderSymbol.setVisible(Boolean(carried)).setText(carried ? '#' + carried.client.id : '');
+      this.coffeeIcon.setVisible(shift.hasCoffee);
+      if (carried) this.notePaper.setFillStyle(Number('0x'+clientColors[carried.client.id-1].slice(1)));
     }
   }
 
@@ -271,37 +320,42 @@ class Office extends Phaser.Scene {
     const seconds = delta / 1000;
     shift.update(seconds);
     if (shift.phase === 'playing') this.move(seconds);
-    else if (this.manager.anims.isPlaying) this.manager.stop().setTexture('manager-idle');
 
     this.renderClients();
-    const carried = shift.held;
-    this.folder.setVisible(Boolean(carried));
-    if (carried) {
-      this.folder.setPosition(this.manager.x + (this.manager.flipX ? -21 : 21), this.manager.y - 43);
-      this.folderSymbol.setText('#' + carried.client.id)
-        .setColor('#162468');
-    }
+    this.renderManager();
 
     const client = this.badges.get('client')!;
     client.setVisible(shift.phase === 'playing')
       .setText(shift.waitingCount ? shift.waitingCount + ' WAITING' : 'CLIENT QUEUE');
-    this.badges.get('coffee')!.setVisible(shift.brewing).setText('BREWING…');
+    this.badges.get('coffee')!.setVisible(shift.brewing)
+      .setText('BREWING' + '.'.repeat(1+Math.floor(shift.elapsed*5)%3));
+    this.steam.forEach((puff,index)=>{
+      puff.setVisible(shift.brewing);
+      if (shift.brewing) {
+        const lift = (shift.elapsed*2 + index/3)%1;
+        puff.setPosition(832 + Math.round(Math.sin(lift*5+index)*5),345-Math.round(lift*24))
+          .setAlpha(1-lift);
+      }
+    });
     desks.forEach((desk, index) => {
       const job = shift.jobs[desk];
       const ready = shift.ready(desk);
       const actor = this.actors.get(desk)!;
-      const busy = Boolean(job && !ready);
+      const sleeping = desk === 'dev' && shift.developerAsleep;
+      const busy = Boolean(job && !ready && !sleeping);
       const pause = Math.floor((shift.elapsed + index*.43) * 1.15) % 3 === 1;
       const animation = Math.floor(shift.elapsed * (desk === 'design' ? 3.2 : 4.8)) % 2 ? 'work-a' : 'work-b';
-      actor.setVisible(shift.phase === 'playing' && (busy || pause));
-      if (actor.visible && actor.texture.key !== (busy ? animation : 'rest')) actor.setTexture(busy ? animation : 'rest', desk);
+      const pose = sleeping ? 'dev-sleep' : busy ? animation : 'rest';
+      actor.setVisible(shift.phase === 'playing' && (sleeping || busy || pause));
+      if (actor.visible && actor.texture.key !== pose) actor.setTexture(pose,desk);
       const bar = this.progress.get(desk)!;
-      bar.setVisible(busy);
-      if (job && busy) bar.setScale(Phaser.Math.Clamp(1 - (job.readyAt - shift.elapsed) / job.duration, 0, 1), 1);
+      bar.setVisible(busy || sleeping);
+      if (job && !ready) bar.setScale(shift.progress(desk),1);
       const { icon, number } = this.deskStatus.get(desk)!;
-      const status = ready ? 'ready' : busy ? 'working' : 'idle';
+      const status = sleeping ? 'sleep' : ready ? 'ready' : busy ? 'working' : 'idle';
       if (icon.texture.key !== 'status-' + status) icon.setTexture('status-' + status);
       icon.setX(job ? -15 : 0);
+      icon.setY(sleeping ? -1 + Math.round(Math.sin(shift.elapsed*5)*3) : -1);
       const orderNumber = job ? '#' + job.folder.client.id : '';
       if (number.text !== orderNumber) number.setText(orderNumber);
     });
@@ -316,12 +370,12 @@ class Office extends Phaser.Scene {
         if (sprite.avatar.visible) {
           this.tweens.killTweensOf(sprite.avatar);
           sprite.avatar.setVisible(false).stop();
-          sprite.badge.setVisible(false);
+          sprite.marker.bubble.setVisible(false);
           sprite.patience.setVisible(false);
         }
         return;
       }
-      const x = 129+slot*63;
+      const x = 129+slot*69;
       const y = 494+slot*11;
       if (!sprite.avatar.visible) {
         sprite.avatar.setPosition(x-20,y-5).setAlpha(.2).setVisible(true).play('customer-'+index);
@@ -332,8 +386,10 @@ class Office extends Phaser.Scene {
         this.tweens.add({ targets:sprite.avatar, x,y,alpha:1,duration:230,ease:'Quad.easeOut' });
         sprite.queueX = x;
       }
-      sprite.badge.setPosition(sprite.avatar.x,sprite.avatar.y-92).setVisible(true);
-      sprite.patience.setPosition(sprite.avatar.x-22,sprite.avatar.y-77).setVisible(true)
+      sprite.marker.bubble.setPosition(sprite.avatar.x,sprite.avatar.y-145).setVisible(true);
+      const requestIcon = client.brief.route.length > 2 ? 'release' : client.brief.route[0];
+      if (sprite.marker.icon.texture.key !== 'status-' + requestIcon) sprite.marker.icon.setTexture('status-' + requestIcon);
+      sprite.patience.setPosition(sprite.avatar.x-22,sprite.avatar.y-116).setVisible(true)
         .setScale(Phaser.Math.Clamp((client.deadline-shift.elapsed)/client.brief.patience,0,1),1)
         .setFillStyle(client.deadline-shift.elapsed < 5 ? 0xff9a80 : Number('0x'+clientColors[index].slice(1)));
     });

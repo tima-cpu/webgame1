@@ -21,6 +21,36 @@ const icons = {
     '..kwllllwk..', '..kwllllwk..', '..kwwgggggk.', '..kwgmmmwgk.',
     '..kwgwmwmgk.', '..kwgwwmmgk.', '..kkkgmmgk..', '.....kkkk...',
   ],
+  sleep: [
+    '............', '....kkkk....', '...kyyk.....', '..kyyk......',
+    '..kyyk...k..', '..kyyykk.k..', '..kyyyyykk..', '...kyyyyk...',
+    '....kkkk....', '............', '............', '............',
+  ],
+  design: [
+    '............', '..kkkkkkkk..', '..kwwwwwwk..', '..kwwmwwwk..',
+    '..kwwwwwwk..', '..kwwbbwwk..', '..kwbbbwwk..', '..kbbbbbwk..',
+    '..kkkkkkkk..', '............', '............', '............',
+  ],
+  dev: [
+    '............', '.kkkkkkkkkk.', '.kllllllllk.', '.klblbllblk.',
+    '.klbbllbblk.', '.klblbllblk.', '.kllllllllk.', '.kkkkkkkkkk.',
+    '.....kk.....', '...kkkkkk...', '............', '............',
+  ],
+  qa: [
+    '............', '....kkkk....', '...kllllk...', '..klwwlllk..',
+    '..klwwlllk..', '..kllllllk..', '...kllllk...', '....kkkkbk..',
+    '.......kbbk.', '........kkk.', '............', '............',
+  ],
+  release: [
+    '............', '....kkkk....', '...kbbbbk...', '..kkkkkkkk..',
+    '..kyyyyyyk..', '.kkkkkkkkkk.', '.kllllllllk.', '.kllkkklllk.',
+    '.kkkkkkkkkk.', '............', '............', '............',
+  ],
+  coffee: [
+    '............', '....k..k....', '.....k..k...', '............',
+    '..kkkkkkk...', '..kwwwwwkk..', '..kwawwwklk.', '..kwwwwwkk..',
+    '...kwwwk....', '.kkkkkkkkkk.', '............', '............',
+  ],
 } as const;
 
 export type DeskStatus = keyof typeof icons;
