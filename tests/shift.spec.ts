@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Shift, energyMax, mistakeLimit, runVersion, stations } from '../src/shift';
 import { summarize } from '../src/results';
+import { patienceMood } from '../src/patience';
 
 const spots = { client:[67,398], design:[535,256], dev:[318,256], qa:[760,256], coffee:[835,425] } as const;
 
@@ -41,17 +42,25 @@ test('score is shared across browser contexts and validated by server replay',as
   page.on('pageerror',error=>errors.push(error.message));
   await start(page);
   await expect(page.locator('#queue button')).toHaveCount(1);
+  await expect(page.locator('#queue button')).toContainText('😊 Happy');
+  await expect(page.locator('#queue progress')).toHaveCount(0);
+  await expect(page.locator('#energySegments .filled')).toHaveCount(8);
   await expect(page.locator('#heldPanel')).toBeHidden();
   await complete(page,'design',1);
   await complete(page,'dev',2);
   await expect(page.locator('#energy')).toHaveText('0/8');
+  await expect(page.locator('#energySegments .filled')).toHaveCount(0);
+  await expect(page.locator('.energy-meter')).toHaveClass(/low/);
   await scene(page,'coffee');
   await expect(button(page,'coffee')).toContainText('Brewing');
   await expect(page.locator('#energy')).toHaveText('8/8');
+  await expect(page.locator('#energySegments .filled')).toHaveCount(8);
   await complete(page,'qa',3);
   await expect(page.locator('#time')).toHaveText('LV 2');
+  const fieldBefore = await page.locator('#office').boundingBox();
   await page.getByRole('button',{name:'End shift'}).click();
   await expect(page.getByRole('heading',{name:'Deadline Guardian'})).toBeVisible();
+  expect(await page.locator('#office').boundingBox()).toEqual(fieldBefore);
   await expect(page.locator('#metrics')).toContainText('100%');
   await page.getByLabel('Nickname').fill('Browser Test');
   await page.getByLabel('Email',{exact:false}).first().fill('example@example.com');
@@ -87,7 +96,17 @@ test('touch shows only the current destination at 375px',async({browser})=>{
     await expect(page.locator('#controls')).toHaveCSS('clip-path','inset(50%)');
     expect(await page.locator('body').evaluate(body=>body.scrollWidth)).toBeLessThanOrEqual(375);
     await page.screenshot({path:'test-results/mobile-preview.png'});
+    const fieldBefore = await page.locator('#office').boundingBox();
+    await page.getByRole('button',{name:'End shift'}).tap();
+    await expect(page.getByRole('heading',{name:'Finding your rhythm'})).toBeVisible();
+    expect(await page.locator('#office').boundingBox()).toEqual(fieldBefore);
+    await page.screenshot({path:'test-results/mobile-results.png'});
   } finally { await context.close(); }
+});
+
+test('patience turns from happy to angry as the deadline approaches',()=>{
+  expect([28,20,13,5].map(remaining=>patienceMood(remaining,28).emoji)).toEqual(['😊','🙂','😐','😠']);
+  expect(patienceMood(-1,28).label).toBe('Angry');
 });
 
 test('progression starts one at a time and the third missed customer ends the shift',()=>{

@@ -3,6 +3,7 @@ import { Shift, desks, energyMax, mistakeLimit, homePosition, aisleY, stations, 
 import { makeStatusTextures, makeStatusBubble } from './status-art';
 import { summarize } from './results';
 import { resultsScreen } from './results-screen';
+import { patienceMood } from './patience';
 import './style.css';
 
 const width = 1000;
@@ -22,6 +23,9 @@ function element<T extends HTMLElement = HTMLElement>(id: string) {
 const time = element('time');
 const score = element('score');
 const energy = element('energy');
+const energyMeter = energy.closest('.energy-meter')!;
+const segments = Array.from({length:energyMax},()=>document.createElement('i'));
+element('energySegments').append(...segments);
 const misses = element('misses');
 const finish = element('finish');
 const queue = element('queue');
@@ -57,8 +61,12 @@ function renderInterface() {
   const cash = '€' + shift.score;
   if (score.textContent !== cash) score.textContent = cash;
   const charge = shift.energy + '/' + energyMax;
-  if (energy.textContent !== charge) energy.textContent = charge;
-  energy.classList.toggle('urgent', shift.energy <= 2);
+  if (energyMeter.getAttribute('data-energy') !== String(shift.energy)) {
+    energyMeter.setAttribute('data-energy',String(shift.energy));
+    energy.textContent = charge;
+    energyMeter.classList.toggle('low',shift.energy<=2);
+    segments.forEach((segment,index)=>segment.classList.toggle('filled',index<shift.energy));
+  }
   if (feedback.textContent !== shift.message) feedback.textContent = shift.message;
   heldPanel.hidden = shift.phase !== 'playing' || !(shift.held || shift.hasCoffee);
   finish.hidden = shift.phase !== 'playing';
@@ -101,12 +109,15 @@ function renderInterface() {
   }
   report.show(summarize(shift),moves);
   start.textContent = 'Play again →';
-  start.focus({ preventScroll: true });
+  element('headline').focus({ preventScroll: true });
 }
 
 class Office extends Phaser.Scene {
   private manager!: Phaser.GameObjects.Sprite;
-  private visitors: { avatar: Phaser.GameObjects.Sprite; hit: Phaser.GameObjects.Zone; marker: ReturnType<typeof makeStatusBubble>; patience: Phaser.GameObjects.Rectangle; queueX: number; clientId: number }[] = [];
+  private visitors: {
+    avatar: Phaser.GameObjects.Sprite; hit: Phaser.GameObjects.Zone; marker: ReturnType<typeof makeStatusBubble>;
+    mood: Phaser.GameObjects.Container; face: Phaser.GameObjects.Text; queueX: number; clientId: number;
+  }[] = [];
   private folder!: Phaser.GameObjects.Container;
   private folderSymbol!: Phaser.GameObjects.Text;
   private notePaper!: Phaser.GameObjects.Rectangle;
@@ -172,8 +183,13 @@ class Office extends Phaser.Scene {
       marker.bubble.setDepth(5).setVisible(false);
       marker.icon.setPosition(-32,-1);
       marker.number.setPosition(-16,-1).setFontSize(12);
-      const patience = this.add.rectangle(0, 0, 44, 5, 0x9ec2ff).setOrigin(0,.5).setDepth(5).setVisible(false);
-      const visitor={ avatar,hit,marker,patience,queueX:0,clientId:0 };
+      const plate = this.add.circle(0,0,15,0xeef2ff).setStrokeStyle(2,0x243766);
+      const face = this.add.text(0,0,'😊', {
+        fontFamily:'"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif',
+        fontSize:'22px',
+      }).setOrigin(.5);
+      const mood = this.add.container(0,0,[plate,face]).setDepth(6).setVisible(false);
+      const visitor={ avatar,hit,marker,mood,face,queueX:0,clientId:0 };
       hit.on('pointerdown', () => this.go('client',visitor.clientId));
       this.visitors.push(visitor);
     }
@@ -414,7 +430,7 @@ class Office extends Phaser.Scene {
           sprite.avatar.setVisible(false).stop();
           sprite.hit.setVisible(false);
           sprite.marker.bubble.setVisible(false);
-          sprite.patience.setVisible(false);
+          sprite.mood.setVisible(false);
         }
         return;
       }
@@ -438,9 +454,9 @@ class Office extends Phaser.Scene {
       const label = '#'+ client.id + ' ' + roleLabels[requestIcon];
       if (sprite.marker.number.text !== label) sprite.marker.number.setText(label);
       if (sprite.marker.icon.texture.key !== 'status-' + requestIcon) sprite.marker.icon.setTexture('status-' + requestIcon);
-      sprite.patience.setPosition(sprite.avatar.x-22,sprite.avatar.y-137).setVisible(true)
-        .setScale(Phaser.Math.Clamp((client.deadline-shift.elapsed)/client.patience,0,1),1)
-        .setFillStyle(client.deadline-shift.elapsed < 5 ? 0xff9a80 : Number('0x'+clientColors[index].slice(1)));
+      const {emoji} = patienceMood(client.deadline-shift.elapsed,client.patience);
+      if (sprite.face.text!==emoji) sprite.face.setText(emoji);
+      sprite.mood.setPosition(sprite.avatar.x+34,sprite.avatar.y-144).setVisible(true);
     });
     for (const [id,card] of queueCards) {
       if (!shift.clients.some(client => client.id===id)) {
@@ -453,7 +469,7 @@ class Office extends Phaser.Scene {
       if (!card) {
         card = document.createElement('button');
         card.type = 'button';
-        card.innerHTML = '<strong></strong><small></small><progress></progress>';
+        card.innerHTML = '<strong></strong><small></small>';
         card.style.setProperty('--client-color',clientColors[client.variant]);
         card.querySelector('strong')!.textContent = '#' + client.id + ' ' + client.brief.title + ' · ' + roleLabels[client.brief.desk];
         card.addEventListener('click',() => this.go('client',client.id));
@@ -463,12 +479,9 @@ class Office extends Phaser.Scene {
       card.dataset.state = client.accepted ? 'active' : 'waiting';
       const status = card.querySelector('small')!;
       const left = Math.max(0,Math.ceil(client.deadline-shift.elapsed));
-      const text = (client.accepted ? 'In progress · ' : 'Waiting · ') + left + 's';
+      const {emoji,label} = patienceMood(client.deadline-shift.elapsed,client.patience);
+      const text = (client.accepted ? 'In progress · ' : 'Waiting · ') + emoji + ' ' + label + ' · ' + left + 's';
       if (status.textContent!==text) status.textContent = text;
-      const meter = card.querySelector('progress')!;
-      meter.setAttribute('aria-label','Client #' + client.id + ' patience');
-      meter.max = client.patience;
-      meter.value = Math.max(0, client.deadline-shift.elapsed);
     }
   }
 }

@@ -18,7 +18,14 @@ h1 { margin: 0; font-size: clamp(17px, 3.2vw, 29px); text-transform: uppercase; 
 output { background: #151d42; border: 1px solid var(--line); padding: 5px 8px; font-size: clamp(12px, 2.6vw, 21px); font-weight: 900; }
 #score { color: #ffe19a; }
 #misses { font-size:clamp(9px,1.4vw,14px); }
-.urgent { color: #ffb1a1; }
+.energy-meter { min-width:118px; padding:4px 7px 5px; background:#151d42; border:1px solid var(--line); --charge-color:#82d8ff; }
+.energy-meter.low { --charge-color:#ffb282; border-color:#c67765; }
+.energy-top { display:flex; justify-content:space-between; align-items:center; gap:5px; }
+.energy-top span { color:var(--charge-color); font-size:.72em; font-weight:900; }
+.energy-top output { padding:0; border:0; background:none; font-size:1em; }
+.energy-segments { display:grid; grid-template-columns:repeat(8,1fr); gap:2px; margin-top:3px; }
+.energy-segments i { height:6px; background:#2b3667; border:1px solid #5363a1; }
+.energy-segments i.filled { background:var(--charge-color); border-color:var(--charge-color); }
 .game-shell { position:relative; border: 2px solid #6f82db; box-shadow: 0 6px 0 #07091c; }
 .office { position: relative; aspect-ratio: 1000 / 563; overflow: hidden; background: #121b48; }
 .canvas, .curtain { position: absolute; inset: 0; }
@@ -52,7 +59,6 @@ nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px;
 .queue button strong,.queue button small { display:block; }
 .queue button strong { color:var(--client-color); font-size:.84em; }
 .queue button small { color:#d5ddf9; font-size:.75em; }
-.queue progress { display:block; width:100%; height:5px; margin-top:4px; accent-color:var(--client-color); }
 nav button { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; align-items: center; min-height: 44px; padding: 5px 6px; border: 1px solid var(--line); color: #eef0ff; background: #192245; text-align: left; }
 nav button:hover { border-color: #9babfe; }
 nav button span { grid-row: span 2; font-weight: 900; color: #b7c3ff; }
@@ -64,8 +70,7 @@ nav button[data-state^="Ready"] small, nav button[data-state="New brief"] small 
 .folder-icon { min-width: 32px; border: 1px solid #7283cf; background: #253468; color: #e7ebff; padding: 6px 3px; text-align: center; font-weight: 900; }
 .destination { width:fit-content; color:#fff; background:#3d4cbd; padding:5px 8px; }
 .end-shift { display:block; margin:4px 7px 4px auto; padding:4px 7px; color:#d5ddf9; background:#171f43; border:1px solid var(--line); font-size:.75em; }
-.office:has(.final-screen:not([hidden])) { aspect-ratio:auto; }
-.curtain.final-screen { position:relative; min-height:460px; padding:15px; }
+.curtain.final-screen { padding:12px; align-items:safe center; overflow:auto; overscroll-behavior:contain; }
 .final-screen .panel { width:min(100%,640px); }
 .final-screen h2 { font-size:clamp(24px,4.2vw,41px); }
 .final-screen h3 { margin:.1em 0; font-size:1.04em; }
@@ -89,11 +94,14 @@ nav button[data-state^="Ready"] small, nav button[data-state="New brief"] small 
 @media (max-width: 620px) {
   main { padding: 8px 4px; }
   .masthead, .scoreboard { gap: 4px; }
+  .masthead { flex-wrap:wrap; }
+  .scoreboard { flex-basis:100%; justify-content:space-between; }
+  .energy-meter { min-width:100px; }
   .brand { font-size: 10px; }
   .scoreboard output { padding:4px 3px; }
   .queue button { padding:3px; font-size:11px; }
   .masthead h1 { font-size: clamp(14px, 4vw, 21px); }
-  .office:has(.curtain:not([hidden])) { min-height: 210px; }
+  .office:has(.curtain:not(.final-screen):not([hidden])) { min-height: 210px; }
   .examples { gap: 5px; margin: 8px 0; }
   .examples p { padding: 5px; font-size: 11px; }
   #description { font-size: 11px; }
@@ -104,7 +112,7 @@ nav button[data-state^="Ready"] small, nav button[data-state="New brief"] small 
   .folder { padding: 5px; }
   .metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
   #rankForm { grid-template-columns:1fr 1fr; }
-  .curtain.final-screen { padding:6px; }
+  .curtain.final-screen { position:fixed; z-index:12; padding:6px; background:#080d29ed; }
 }
 @media (min-width: 621px) {
   main { width: min(1320px, 100%, max(621px, calc((100svh - 132px) * 1.776))); }
