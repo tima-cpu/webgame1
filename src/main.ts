@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { Shift, desks, stations, type Desk, type Folder, type Interaction, type Station } from './shift';
+import { Shift, desks, energyMax, orderCount, stations, type Desk, type Folder, type Interaction, type Station } from './shift';
 import './style.css';
 
 const width = 1000;
@@ -16,6 +16,8 @@ function element<T extends HTMLElement = HTMLElement>(id: string) {
 
 const time = element('time');
 const score = element('score');
+const energy = element('energy');
+const queue = element('queue');
 const folderName = element('folderName');
 const folderIcon = element('folderIcon');
 const folderRoute = element('folderRoute');
@@ -24,6 +26,8 @@ const curtain = element('curtain');
 const command = element('command');
 const start = element<HTMLButtonElement>('start');
 const buttons = new Map<Station, HTMLButtonElement>();
+const queueCards = new Map<number, HTMLButtonElement>();
+const clientColors = ['#9ec2ff', '#e3b2ff', '#ffe29a', '#a8e8d4'];
 let lastFolder: Folder | null = null;
 let lastPhase: Shift['phase'] = 'intro';
 
@@ -32,7 +36,8 @@ function timeLabel(seconds: number) {
 }
 
 function stationStatus(station: Station) {
-  if (station === 'client') return shift.nextBrief ? 'New brief' : 'Waiting for delivery';
+  if (station === 'client') return shift.waitingCount ? shift.waitingCount + ' new' : 'Return folders here';
+  if (station === 'coffee') return shift.brewing ? 'Brewing…' : shift.energy === energyMax ? 'Energy full' : 'Restore energy';
   if (!shift.jobs[station]) return 'Available';
   if (!shift.ready(station)) return 'Working';
   return 'Ready · pick up';
@@ -44,6 +49,9 @@ function renderInterface() {
   time.classList.toggle('urgent', shift.remaining <= 10);
   const cash = '€' + shift.score;
   if (score.textContent !== cash) score.textContent = cash;
+  const charge = shift.energy + '/' + energyMax;
+  if (energy.textContent !== charge) energy.textContent = charge;
+  energy.classList.toggle('urgent', shift.energy <= 2);
   if (feedback.textContent !== shift.message) feedback.textContent = shift.message;
   for (const [station, button] of buttons) {
     const status = stationStatus(station);
@@ -54,10 +62,11 @@ function renderInterface() {
 
   if (lastFolder !== shift.held) {
     lastFolder = shift.held;
-    folderName.textContent = lastFolder?.brief.title ?? 'No folder';
+    folderName.textContent = lastFolder ? '#' + lastFolder.client.id + ' ' + lastFolder.client.brief.title : 'No folder';
+    folderIcon.style.color = lastFolder ? clientColors[lastFolder.client.id - 1] : '';
     folderIcon.textContent = lastFolder ? stations[Shift.destination(lastFolder)].icon : '▤';
     folderRoute.replaceChildren();
-    lastFolder?.brief.route.forEach((station, index) => {
+    lastFolder?.client.brief.route.forEach((station, index) => {
       const item = document.createElement('li');
       const current = index === lastFolder!.step;
       item.dataset.status = current ? 'next' : index < lastFolder!.step ? 'done' : 'pending';
@@ -77,27 +86,20 @@ function renderInterface() {
     return;
   }
   element('examples').hidden = true;
-  element('eyebrow').textContent = shift.delivered + ' / 2 ORDERS DELIVERED';
-  element('headline').textContent = shift.phase === 'won' ? 'Release delivered.' : 'Time ran out.';
-  const current = shift.held;
-  const unfinishedDesk = desks.find(desk => shift.jobs[desk]);
-  const next = unfinishedDesk ? stations[unfinishedDesk].title : null;
-  const unfinished = current
-    ? current.brief.title + ' still needed ' + (Shift.destination(current) === 'client' ? 'delivery to the client' : stations[Shift.destination(current)].title) + '.'
-    : next ? next + ' still had a folder.' : 'A brief was still at the client counter.';
-  element('description').textContent = shift.phase === 'won'
-    ? 'You earned €' + shift.score + ' with ' + Math.ceil(shift.remaining) + ' seconds to spare.'
-    : unfinished + ' You earned €' + shift.score + '.';
+  element('eyebrow').textContent = shift.delivered + ' / ' + orderCount + ' ORDERS DELIVERED';
+  element('headline').textContent = shift.phase === 'won' ? 'Release delivered.' : 'Release missed.';
+  element('description').textContent = 'You earned €' + shift.score + '. Orders missed: ' + shift.missed + '.';
   start.textContent = 'Play again →';
   start.focus({ preventScroll: true });
 }
 
 class Office extends Phaser.Scene {
   private manager!: Phaser.GameObjects.Sprite;
-  private visitor!: Phaser.GameObjects.Image;
+  private visitors: { avatar: Phaser.GameObjects.Image; badge: Phaser.GameObjects.Text; patience: Phaser.GameObjects.Rectangle; id: number | null }[] = [];
   private folder!: Phaser.GameObjects.Container;
   private folderSymbol!: Phaser.GameObjects.Text;
   private selected: Station | null = null;
+  private selectedClient?: number;
   private path: Phaser.Math.Vector2[] = [];
   private badges = new Map<Station, Phaser.GameObjects.Text>();
   private actors = new Map<Desk, Phaser.GameObjects.Image>();
@@ -124,8 +126,18 @@ class Office extends Phaser.Scene {
       this.progress.set(desk, this.add.rectangle(stations[desk].x - 35, 285, 70, 4, 0xa2b1ff)
         .setOrigin(0, 0.5).setDepth(4).setVisible(false));
     }
-    this.visitor = this.add.image(88, 410, 'visitor').setOrigin(0, 1)
-      .setDisplaySize(122, 102).setDepth(1).setVisible(false);
+    for (let i=0;i<3;i++) {
+      const x = 83+i*67;
+      const avatar = this.add.image(x, 410, 'visitor').setOrigin(0, 1)
+        .setDisplaySize(64, 55).setDepth(1).setVisible(false);
+      avatar.setInteractive({ useHandCursor: true });
+      const badge = this.add.text(x+30, 345, '', { fontFamily:'monospace', fontStyle:'bold', fontSize:'17px', backgroundColor:'#182650', padding:{x:4,y:2} })
+        .setOrigin(.5).setDepth(5).setVisible(false);
+      const patience = this.add.rectangle(x+7, 361, 50, 5, 0x9ec2ff).setOrigin(0,.5).setDepth(5).setVisible(false);
+      const visitor = { avatar, badge, patience, id: null } as (typeof this.visitors)[number];
+      avatar.on('pointerdown', () => { if (visitor.id) this.go('client',visitor.id); });
+      this.visitors.push(visitor);
+    }
     this.anims.create({ key: 'run', frames: [{ key: 'manager-a' }, { key: 'manager-b' }], frameRate: 10, repeat: -1 });
     this.manager = this.add.sprite(home.x, home.y, 'manager-idle').setOrigin(.5, .94)
       .setScale(.36).setDepth(5);
@@ -136,7 +148,7 @@ class Office extends Phaser.Scene {
     for (const [id, settings] of Object.entries(stations) as [Station, typeof stations[Station]][]) {
       const zone = this.add.zone(settings.left, settings.top, settings.width, settings.height).setOrigin(0).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => this.go(id));
-      const counter = id === 'client';
+      const counter = id === 'client' || id === 'coffee';
       const center = settings.left + settings.width * .5;
       this.add.text(center, counter ? 474 : 263, settings.icon + ' ' + settings.title, {
         fontFamily: 'monospace', fontStyle: 'bold', fontSize: counter ? '17px' : '16px',
@@ -162,6 +174,7 @@ class Office extends Phaser.Scene {
     start.addEventListener('click', () => {
       shift.start();
       this.selected = null;
+      this.selectedClient = undefined;
       this.path = [];
       this.arrivalEffect?.destroy();
       this.arrivalEffect = null;
@@ -171,9 +184,10 @@ class Office extends Phaser.Scene {
     renderInterface();
   }
 
-  private go(id: Station) {
-    if (shift.phase !== 'playing') return;
+  private go(id: Station, clientId?: number) {
+    if (shift.phase !== 'playing' || shift.brewing) return;
     this.selected = id;
+    this.selectedClient = clientId;
     const dest = stations[id];
     if (Phaser.Math.Distance.Between(this.manager.x, this.manager.y, dest.x, dest.y) < 3) {
       this.path = [];
@@ -194,18 +208,18 @@ class Office extends Phaser.Scene {
     const station = this.selected;
     this.selected = null;
     const previousCash = shift.score;
-    const action = shift.interact(station);
+    const action = shift.interact(station,this.selectedClient);
     if (action !== 'none') this.animateHandoff(station, action, shift.score - previousCash);
   }
 
   private animateHandoff(station: Station, action: Interaction, payout: number) {
-    const counter = station === 'client';
+    const counter = station === 'client' || station === 'coffee';
     const settings = stations[station];
     const deskX = counter ? settings.left + settings.width * .54 : settings.x;
     const deskY = counter ? 420 : 238;
     const managerY = this.manager.y - 44;
     const receive = action === 'receive';
-    const paper = this.add.text(receive ? deskX : this.manager.x, receive ? deskY : managerY, payout ? '+' + payout + ' €' : '▤', {
+    const paper = this.add.text(receive ? deskX : this.manager.x, receive ? deskY : managerY, action === 'coffee' ? '☕' : payout ? '+' + payout + ' €' : '▤', {
       fontFamily: 'monospace', fontStyle: 'bold', fontSize: '25px', color: payout ? '#ffd777' : '#dce4ff',
       stroke: '#151838', strokeThickness: 5,
     }).setOrigin(.5).setDepth(9);
@@ -219,7 +233,7 @@ class Office extends Phaser.Scene {
   }
 
   private move(seconds: number) {
-    let budget = 630 * seconds;
+    let budget = (shift.energy === 0 ? 380 : 630) * seconds;
     while (this.path.length) {
       const point = this.path[0];
       const dx = point.x - this.manager.x;
@@ -250,17 +264,19 @@ class Office extends Phaser.Scene {
     if (shift.phase === 'playing') this.move(seconds);
     else if (this.manager.anims.isPlaying) this.manager.stop().setTexture('manager-idle');
 
-    this.visitor.setVisible(shift.phase !== 'intro');
+    this.renderClients();
     const carried = shift.held;
     this.folder.setVisible(Boolean(carried));
     if (carried) {
       this.folder.setPosition(this.manager.x + (this.manager.flipX ? -21 : 21), this.manager.y - 43);
-      this.folderSymbol.setText(stations[Shift.destination(carried)].icon);
+      this.folderSymbol.setText('#' + carried.client.id)
+        .setColor('#162468');
     }
 
     const client = this.badges.get('client')!;
     client.setVisible(shift.phase === 'playing')
-      .setText(shift.nextBrief ? 'NEW · ' + shift.nextBrief.title : 'WAITING FOR DELIVERY');
+      .setText(shift.waitingCount ? shift.waitingCount + ' WAITING' : 'CLIENT QUEUE');
+    this.badges.get('coffee')!.setVisible(shift.brewing).setText('BREWING…');
     desks.forEach((desk, index) => {
       const job = shift.jobs[desk];
       const ready = shift.ready(desk);
@@ -275,10 +291,51 @@ class Office extends Phaser.Scene {
       if (job && busy) bar.setScale(Phaser.Math.Clamp(1 - (job.readyAt - shift.elapsed) / job.duration, 0, 1), 1);
       const badge = this.badges.get(desk)!;
       badge.setVisible(Boolean(job));
-      if (job) badge.setText((ready ? 'READY · ' : 'WORKING · ') + job.folder.brief.title)
-        .setColor(ready ? '#ffe4a0' : '#e5ebff');
+      if (job) badge.setText((ready ? 'READY · ' : 'WORKING · ') + '#' + job.folder.client.id + ' ' + job.folder.client.brief.title)
+        .setColor(clientColors[job.folder.client.id - 1]);
     });
     renderInterface();
+  }
+
+  private renderClients() {
+    this.visitors.forEach((slot,index) => {
+      const client = shift.clients[index];
+      const color = client ? clientColors[client.id-1] : '#ffffff';
+      slot.id = client?.id ?? null;
+      slot.avatar.setVisible(Boolean(client)).setAlpha(client?.accepted ? .77 : 1);
+      slot.badge.setVisible(Boolean(client)).setText(client ? '#' + client.id : '').setColor(color);
+      slot.patience.setVisible(Boolean(client));
+      if (client) slot.patience.setScale(Phaser.Math.Clamp((client.deadline-shift.elapsed)/client.brief.patience,0,1),1)
+        .setFillStyle(client.deadline-shift.elapsed < 5 ? 0xff9a80 : Number('0x'+color.slice(1)));
+    });
+    for (const [id,card] of queueCards) {
+      if (!shift.clients.some(client => client.id===id)) {
+        card.remove();
+        queueCards.delete(id);
+      }
+    }
+    for (const client of shift.clients) {
+      let card = queueCards.get(client.id);
+      if (!card) {
+        card = document.createElement('button');
+        card.type = 'button';
+        card.innerHTML = '<strong></strong><small></small><progress></progress>';
+        card.style.setProperty('--client-color',clientColors[client.id-1]);
+        card.querySelector('strong')!.textContent = '#' + client.id + ' ' + client.brief.title;
+        card.addEventListener('click',() => this.go('client',client.id));
+        queueCards.set(client.id,card);
+        queue.append(card);
+      }
+      card.dataset.state = client.accepted ? 'active' : 'waiting';
+      const status = card.querySelector('small')!;
+      const left = Math.max(0,Math.ceil(client.deadline-shift.elapsed));
+      const text = (client.accepted ? 'In progress · ' : 'Waiting · ') + left + 's';
+      if (status.textContent!==text) status.textContent = text;
+      const meter = card.querySelector('progress')!;
+      meter.setAttribute('aria-label','Client #' + client.id + ' patience');
+      meter.max = client.brief.patience;
+      meter.value = Math.max(0, client.deadline-shift.elapsed);
+    }
   }
 }
 

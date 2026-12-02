@@ -1,11 +1,13 @@
 # Deadline Rush
 
-A 45-second Xmethod game slice. Run the office, hand folders to specialists, and deliver both orders before closing.
+A 45-second Xmethod game slice. Run the office, hand folders to specialists, and deliver the release before closing.
 
 - **App Icon** goes from Design to the client.
 - **App Release** goes from Design to Development to QA, then to the client.
 
-Click or tap a station. The manager runs there and interacts on arrival. Go to the same Client Counter to pick up a brief and return the finished folder. The folder panel shows the current order, its next step and its complete route.
+Click or tap a station. The manager runs there and interacts on arrival. Choose one of up to three clients at the counter, or click the counter to take the oldest waiting brief. Finished folders go back to that counter and are matched to the original client by number. Clients can leave even while their order is in progress.
+
+Collecting, passing, and delivering folders each use one energy. At zero the manager slows down. Coffee takes about a second and a half and restores all ten points. Client patience keeps ticking while it brews.
 
 ## Local development
 

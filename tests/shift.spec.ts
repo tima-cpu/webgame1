@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { Shift } from '../src/shift';
 
 function station(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true });
@@ -16,24 +17,30 @@ async function runDesk(page: Page, name: string) {
 }
 
 test('mouse input and both order routes', async ({page}) => {
+  test.setTimeout(50000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await start(page);
+  await expect(page.locator('#queue button')).toHaveCount(2);
   const scene = page.locator('canvas');
   const bounds = await scene.boundingBox();
   expect(bounds).not.toBeNull();
   const clickClient = () => scene.click({position: {x: bounds!.width * .17, y: bounds!.height * .74}});
   await clickClient();
-  await expect(page.locator('#folderName')).toHaveText('App Icon');
+  await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Design');
   await runDesk(page, 'Design');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Client');
   await clickClient();
   await expect(page.locator('#score')).toHaveText('€100');
 
-  await expect(station(page, 'Client Counter')).toContainText('New brief');
+  await expect(page.locator('#energy')).toHaveText('6/10');
+  await station(page, 'Coffee').click();
+  await expect(station(page, 'Coffee')).toContainText('Brewing');
+  await expect(page.locator('#energy')).toHaveText('10/10');
+  await expect(page.locator('#queue')).not.toContainText('#1 App Icon');
   await station(page, 'Client Counter').click();
-  await expect(page.locator('#folderName')).toHaveText('App Release');
+  await expect(page.locator('#folderName')).toHaveText('#2 App Release');
   await runDesk(page, 'Design');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Development');
   await station(page, 'Client Counter').click();
@@ -44,8 +51,20 @@ test('mouse input and both order routes', async ({page}) => {
   await runDesk(page, 'QA');
   await expect(page.locator('[aria-current=step]')).toHaveText('Next: Client');
   await station(page, 'Client Counter').click();
-  await expect(page.getByRole('heading', { name: 'Release delivered.' })).toBeVisible();
   await expect(page.locator('#score')).toHaveText('€420');
+  await station(page, 'Coffee').click();
+  await expect(page.locator('#energy')).toHaveText('10/10');
+  await page.locator('#queue button').filter({ hasText: '#3 Login Fix' }).click();
+  await expect(page.locator('#folderName')).toHaveText('#3 Login Fix');
+  await runDesk(page, 'Development');
+  await station(page, 'Client Counter').click();
+  await expect(page.locator('#score')).toHaveText('€540');
+  await page.locator('#queue button').filter({ hasText: '#4 Checkout Test' }).click();
+  await expect(page.locator('#folderName')).toHaveText('#4 Checkout Test');
+  await runDesk(page, 'QA');
+  await station(page, 'Client Counter').click();
+  await expect(page.getByRole('heading', { name: 'Release delivered.' })).toBeVisible();
+  await expect(page.locator('#score')).toHaveText('€660');
   await page.screenshot({path: 'test-results/results-preview.png'});
   await page.getByRole('button', { name: /Play again/ }).click();
   await expect(page.locator('#score')).toHaveText('€0');
@@ -59,7 +78,7 @@ test('touch on a narrow phone', async ({browser}) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Start shift/ }).tap();
     await station(page, 'Client Counter').tap();
-    await expect(page.locator('#folderName')).toHaveText('App Icon');
+    await expect(page.locator('#folderName')).toHaveText('#1 App Icon');
     await station(page, 'Design').tap();
     await expect(station(page, 'Design')).toContainText('Ready · pick up');
     await station(page, 'Design').tap();
@@ -70,4 +89,28 @@ test('touch on a narrow phone', async ({browser}) => {
   } finally {
     await context.close();
   }
+});
+
+test('patience and ownership persist while an order is being processed', () => {
+  const shift = new Shift();
+  shift.start();
+  shift.update(4);
+  expect(shift.clients.map(client => client.id)).toEqual([1, 2, 3]);
+  expect(shift.interact('client', 3)).toBe('receive');
+  expect(shift.held?.client.id).toBe(3);
+  expect(shift.interact('dev')).toBe('give');
+  expect(shift.interact('client', 1)).toBe('receive');
+  expect(shift.interact('design')).toBe('give');
+  shift.update(18.5);
+  expect(shift.interact('coffee')).toBe('coffee');
+  shift.update(.6);
+  expect(shift.jobs.design).toBeUndefined();
+  expect(shift.missed).toBe(1);
+  expect(shift.brewing).toBe(true);
+  shift.update(1);
+  expect(shift.energy).toBe(10);
+  expect(shift.interact('dev')).toBe('receive');
+  expect(shift.interact('client', 2)).toBe('deliver');
+  expect(shift.clients.map(client => client.id)).toEqual([2, 4]);
+  expect(shift.score).toBe(120);
 });

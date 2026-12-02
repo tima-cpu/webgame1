@@ -11,7 +11,7 @@
     <header class="masthead">
       <div class="brand"><b aria-hidden="true">×</b> XMETHOD</div>
       <h1>Deadline Rush</h1>
-      <div class="scoreboard"><output id="time" aria-label="Time remaining">00:45</output><output id="score" aria-label="Cash">€0</output></div>
+      <div class="scoreboard"><output id="energy" aria-label="Energy">10/10</output><output id="time" aria-label="Time remaining">00:45</output><output id="score" aria-label="Cash">€0</output></div>
     </header>
     <section class="game-shell" aria-label="Game">
       <div id="office" class="office">
@@ -20,7 +20,7 @@
           <div class="panel" role="dialog" aria-modal="true" aria-labelledby="headline">
             <p class="eyebrow" id="eyebrow">45-SECOND SHIFT</p>
             <h2 id="headline">Save the release.</h2>
-            <p id="description">Pick up a brief at the Client Counter. Follow the steps on its folder, then return it to the same client.</p>
+            <p id="description">Pick a waiting client on the left. Follow the folder’s route and return it before their patience runs out. Coffee on the right restores energy.</p>
             <div class="examples" id="examples">
               <p><strong>App Icon</strong><span>Design → Client</span></p>
               <p><strong>App Release</strong><span>Design → Development → QA → Client</span></p>
@@ -30,6 +30,7 @@
         </div>
       </div>
       <div class="command" id="command" inert>
+        <div class="queue" id="queue" aria-label="Client queue"></div>
         <nav id="controls" aria-label="Office stations"></nav>
         <section class="folder" aria-label="Carried folder">
           <div class="folder-title"><span class="folder-icon" id="folderIcon" aria-hidden="true">▤</span><div><span class="eyebrow">IN HAND</span><strong id="folderName">No folder</strong></div></div>
