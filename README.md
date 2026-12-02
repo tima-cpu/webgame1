@@ -5,7 +5,7 @@ A 45-second Xmethod game slice. Run the office, hand folders to specialists, and
 - **App Icon** goes from Design to the client.
 - **App Release** goes from Design to Development to QA, then to the client.
 
-Click or tap a station. The manager runs there and interacts on arrival. The folder panel shows the current order, its next step and its complete route.
+Click or tap a station. The manager runs there and interacts on arrival. Go to the same Client Counter to pick up a brief and return the finished folder. The folder panel shows the current order, its next step and its complete route.
 
 ## Local development
 

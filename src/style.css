@@ -38,7 +38,7 @@ button:disabled { opacity: .55; cursor: wait; }
 .primary { background: #3a49df; border: 2px solid #9faeff; color: #fff; padding: 8px 13px; font-weight: 900; box-shadow: 0 3px #202a86; }
 .primary:hover { background: #505ff3; }
 .command { padding: 9px; background: #111735; }
-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 nav button { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; align-items: center; min-height: 44px; padding: 5px 6px; border: 1px solid var(--line); color: #eef0ff; background: #192245; text-align: left; }
 nav button:hover { border-color: #9babfe; }
 nav button span { grid-row: span 2; font-weight: 900; color: #b7c3ff; }

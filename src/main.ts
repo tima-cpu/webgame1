@@ -32,8 +32,7 @@ function timeLabel(seconds: number) {
 }
 
 function stationStatus(station: Station) {
-  if (station === 'intake') return shift.nextBrief ? 'New brief' : 'No orders';
-  if (station === 'delivery') return 'Client counter';
+  if (station === 'client') return shift.nextBrief ? 'New brief' : 'Waiting for delivery';
   if (!shift.jobs[station]) return 'Available';
   if (!shift.ready(station)) return 'Working';
   return 'Ready · pick up';
@@ -64,7 +63,7 @@ function renderInterface() {
       item.dataset.status = current ? 'next' : index < lastFolder!.step ? 'done' : 'pending';
       if (current) item.setAttribute('aria-current', 'step');
       item.textContent = (current ? 'Next: ' : index < lastFolder!.step ? '✓ ' : '') +
-        (station === 'delivery' ? 'Client' : stations[station].title);
+        (station === 'client' ? 'Client' : stations[station].title);
       folderRoute.append(item);
     });
   }
@@ -74,7 +73,7 @@ function renderInterface() {
   curtain.hidden = shift.phase === 'playing';
   command.inert = shift.phase !== 'playing';
   if (shift.phase === 'playing') {
-    buttons.get('intake')?.focus({ preventScroll: true });
+    buttons.get('client')?.focus({ preventScroll: true });
     return;
   }
   element('examples').hidden = true;
@@ -84,7 +83,7 @@ function renderInterface() {
   const unfinishedDesk = desks.find(desk => shift.jobs[desk]);
   const next = unfinishedDesk ? stations[unfinishedDesk].title : null;
   const unfinished = current
-    ? current.brief.title + ' still needed ' + (Shift.destination(current) === 'delivery' ? 'delivery to the client' : stations[Shift.destination(current)].title) + '.'
+    ? current.brief.title + ' still needed ' + (Shift.destination(current) === 'client' ? 'delivery to the client' : stations[Shift.destination(current)].title) + '.'
     : next ? next + ' still had a folder.' : 'A brief was still at the client counter.';
   element('description').textContent = shift.phase === 'won'
     ? 'You earned €' + shift.score + ' with ' + Math.ceil(shift.remaining) + ' seconds to spare.'
@@ -137,11 +136,11 @@ class Office extends Phaser.Scene {
     for (const [id, settings] of Object.entries(stations) as [Station, typeof stations[Station]][]) {
       const zone = this.add.zone(settings.left, settings.top, settings.width, settings.height).setOrigin(0).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => this.go(id));
-      const counter = id === 'delivery' || id === 'intake';
+      const counter = id === 'client';
       const center = settings.left + settings.width * .5;
       this.add.text(center, counter ? 474 : 263, settings.icon + ' ' + settings.title, {
         fontFamily: 'monospace', fontStyle: 'bold', fontSize: counter ? '17px' : '16px',
-        color: id === 'delivery' ? '#ffe4a0' : '#f5f4ff', backgroundColor: '#111834',
+        color: counter ? '#ffe4a0' : '#f5f4ff', backgroundColor: '#111834',
         padding: { x: 7, y: 4 }
       }).setOrigin(.5).setDepth(4);
       this.badges.set(id, this.add.text(center, counter ? 325 : 111, '', {
@@ -200,7 +199,7 @@ class Office extends Phaser.Scene {
   }
 
   private animateHandoff(station: Station, action: Interaction, payout: number) {
-    const counter = station === 'delivery' || station === 'intake';
+    const counter = station === 'client';
     const settings = stations[station];
     const deskX = counter ? settings.left + settings.width * .54 : settings.x;
     const deskY = counter ? 420 : 238;
@@ -251,7 +250,7 @@ class Office extends Phaser.Scene {
     if (shift.phase === 'playing') this.move(seconds);
     else if (this.manager.anims.isPlaying) this.manager.stop().setTexture('manager-idle');
 
-    this.visitor.setVisible(shift.phase === 'playing' && shift.orderAvailable);
+    this.visitor.setVisible(shift.phase !== 'intro');
     const carried = shift.held;
     this.folder.setVisible(Boolean(carried));
     if (carried) {
@@ -259,8 +258,9 @@ class Office extends Phaser.Scene {
       this.folderSymbol.setText(stations[Shift.destination(carried)].icon);
     }
 
-    const intake = this.badges.get('intake')!;
-    intake.setVisible(Boolean(shift.nextBrief)).setText(shift.nextBrief ? 'NEW · ' + shift.nextBrief.title : '');
+    const client = this.badges.get('client')!;
+    client.setVisible(shift.phase === 'playing')
+      .setText(shift.nextBrief ? 'NEW · ' + shift.nextBrief.title : 'WAITING FOR DELIVERY');
     desks.forEach((desk, index) => {
       const job = shift.jobs[desk];
       const ready = shift.ready(desk);

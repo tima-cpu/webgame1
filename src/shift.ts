@@ -1,19 +1,18 @@
 export const stations = {
-  intake: { title: 'Take Orders', icon: '↑', x: 340, y: 458, left: 56, top: 320, width: 246, height: 190 },
+  client: { title: 'Client Counter', icon: '✉', x: 340, y: 458, left: 56, top: 320, width: 246, height: 190 },
   design: { title: 'Design', icon: '◇', x: 536, y: 330, left: 453, top: 123, width: 187, height: 170 },
   dev: { title: 'Development', icon: '</>', x: 322, y: 330, left: 232, top: 123, width: 189, height: 170 },
   qa: { title: 'QA', icon: '✓', x: 756, y: 330, left: 676, top: 123, width: 181, height: 170 },
-  delivery: { title: 'Deliver to Client', icon: '✉', x: 720, y: 458, left: 744, top: 320, width: 245, height: 190 },
 } as const;
 
 export type Station = keyof typeof stations;
 export type Desk = 'design' | 'dev' | 'qa';
 export const desks = ['design', 'dev', 'qa'] as const;
-type Destination = Desk | 'delivery';
+type Destination = Station;
 
 const briefs = [
-  { title: 'App Icon', route: ['design', 'delivery'], value: 100 },
-  { title: 'App Release', route: ['design', 'dev', 'qa', 'delivery'], value: 320 },
+  { title: 'App Icon', route: ['design', 'client'], value: 100 },
+  { title: 'App Release', route: ['design', 'dev', 'qa', 'client'], value: 320 },
 ] as const;
 const workTime: Record<Desk, number> = { design: 1.6, dev: 2, qa: 1.5 };
 
@@ -71,9 +70,12 @@ export class Shift {
 
   interact(station: Station): Interaction {
     if (this.phase !== 'playing') return 'none';
-    if (station === 'intake') {
-      if (!this.orderAvailable || this.held) {
-        this.message = this.held ? 'You are already carrying a folder.' : 'No new orders at the counter.';
+    if (station === 'client') {
+      if (this.held) {
+        return this.deliver();
+      }
+      if (!this.orderAvailable) {
+        this.message = 'The client is waiting for the finished order.';
         return 'none';
       }
       this.held = { brief: briefs[this.delivered], step: 0 };
@@ -81,20 +83,6 @@ export class Shift {
       this.message = 'Brief collected. The folder shows where it goes next.';
       return 'receive';
     }
-    if (station === 'delivery') {
-      if (!this.held || Shift.destination(this.held) !== 'delivery') {
-        this.message = this.held ? 'This folder still has work left. Check the next step.' : 'Bring a completed folder to this counter.';
-        return 'none';
-      }
-      this.score += this.held.brief.value;
-      this.delivered++;
-      this.held = null;
-      this.message = this.delivered === 1 ? 'App Icon delivered. The next brief has more steps.' : 'App Release delivered!';
-      if (this.delivered === 2) this.phase = 'won';
-      else this.nextOrderAt = this.elapsed + 0.6;
-      return 'deliver';
-    }
-
     const job = this.jobs[station];
     if (this.held) {
       if (Shift.destination(this.held) !== station) {
@@ -114,7 +102,21 @@ export class Shift {
     this.held = { ...job.folder, step: next };
     delete this.jobs[station];
     const destination = Shift.destination(this.held);
-    this.message = destination === 'delivery' ? 'All work is complete. Deliver the folder to the client.' : 'This stage is complete. The folder still needs ' + stations[destination].title + '.';
+    this.message = destination === 'client' ? 'All work is complete. Return the folder to the client.' : 'This stage is complete. The folder still needs ' + stations[destination].title + '.';
     return 'receive';
+  }
+
+  private deliver(): Interaction {
+    if (!this.held || Shift.destination(this.held) !== 'client') {
+      this.message = 'This folder still has work left. Check the next step before returning to the client.';
+      return 'none';
+    }
+    this.score += this.held.brief.value;
+    this.delivered++;
+    this.held = null;
+    this.message = this.delivered === 1 ? 'App Icon delivered. The client will give you the next brief.' : 'App Release delivered!';
+    if (this.delivered === 2) this.phase = 'won';
+    else this.nextOrderAt = this.elapsed + 0.6;
+    return 'deliver';
   }
 }
